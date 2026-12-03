@@ -1,21 +1,55 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="robots" content="noindex"><title>STAGING · Commerce Gyan</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>STAGING · Commerce Gyan</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<style>body{margin:0;font:16px system-ui,sans-serif;background:var(--tg-theme-bg-color,#0b1220);color:var(--tg-theme-text-color,#e8eefc);display:grid;place-items:center;min-height:100vh;text-align:center}main{padding:24px;max-width:340px}small{opacity:.7}button{margin-top:16px;padding:10px 18px;border-radius:10px;border:0;background:#2f6fed;color:#fff;font-size:15px}</style></head><body><main><p id="m">Opening Commerce Gyan…</p><small>STAGING · synthetic test data only</small></main>
+<style>body{margin:0;font:16px system-ui,sans-serif;background:var(--tg-theme-bg-color,#0b1220);color:var(--tg-theme-text-color,#e8eefc);display:grid;place-items:center;min-height:100vh;min-height:100dvh;text-align:center;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);box-sizing:border-box}main{padding:24px;max-width:360px}h1{font-size:19px;margin:0 0 8px}p{margin:0 0 8px;line-height:1.45}small{opacity:.7;display:block;margin-top:12px}.ref{font-size:13px;opacity:.75}a,button{display:inline-block;margin:14px 6px 0;padding:12px 18px;min-height:44px;box-sizing:border-box;border-radius:10px;border:0;background:#2f6fed;color:#fff;font-size:15px;text-decoration:none}a.alt{background:transparent;color:inherit;border:1px solid currentColor}</style></head><body><main id="main" role="main" aria-live="polite"><p id="m">Opening Commerce Gyan…</p><small>STAGING · synthetic test data only</small></main>
 <script>
 (async()=>{
-const URL_="https://script.google.com/macros/s/AKfycbzfulJGP5UaHgl48I2Dt7UOwQHTfVse3x2lgXwrbTcMIODbTuYDA8BDJSq3Le82oPsvdg/exec",m=document.getElementById('m');
-const fail=t=>{m.textContent=t;const b=document.createElement('button');b.textContent='Try again';b.onclick=()=>location.reload();m.after(b)};
+const URL_="https://script.google.com/macros/s/AKfycbzfulJGP5UaHgl48I2Dt7UOwQHTfVse3x2lgXwrbTcMIODbTuYDA8BDJSq3Le82oPsvdg/exec",BOT="https://t.me/cg_erp_staging_qa_bot",main=document.getElementById('main');
+const tg=window.Telegram&&window.Telegram.WebApp;
+const el=(tag,props)=>Object.assign(document.createElement(tag),props);
+/* Each failure has its own words (CG-06); Retry only where trying again can help (CG-02). */
+function show(title,text,{retry=false,links=[],ref=''}={}){
+  main.replaceChildren(el('h1',{textContent:title}),el('p',{textContent:text}));
+  if(ref)main.append(el('p',{className:'ref',textContent:'Reference '+ref}));
+  if(retry)main.append(el('button',{textContent:'Try again',onclick:()=>location.reload()}));
+  for(const [href,label,cls] of links)main.append(el('a',{href,textContent:label,className:cls||'',rel:'noopener'}));
+  main.append(el('small',{textContent:'STAGING · synthetic test data only'}));
+}
+const ref=()=>'C-'+Date.now().toString(36).slice(-6).toUpperCase();
+/* CG-05: nothing waits forever. */
+async function timed(url,opts,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{return await fetch(url,Object.assign({},opts,{signal:c.signal}))}finally{clearTimeout(t)}}
+try{ if(tg){tg.ready();tg.expand()} }catch(e){}
+const initData=tg&&tg.initData;
+if(!initData) return show('Open this app from Telegram','Students and teachers open Commerce Gyan from the Telegram bot, which proves who you are. Institute staff on a computer can use the desktop sign-in.',
+  {links:[[BOT,'Open the Telegram bot'],['ops.html?desktop=1','Staff desktop sign-in','alt']]});
+/* CG-09: version.json only busts the cache. If it cannot be read, a fresh timestamp does the same job. */
+let v={};
+try{ const res=await timed('version.json?t='+Date.now(),{cache:'no-store'},5000); if(res.ok)v=await res.json(); }catch(e){ v={}; }
+const ver=page=>encodeURIComponent((v&&v[page])||('t'+Date.now()));
+let r;
 try{
- const tg=window.Telegram&&window.Telegram.WebApp; if(tg){tg.ready();tg.expand()}
- const initData=tg&&tg.initData; if(!initData)return fail('Open this app from Telegram.');
- const v=await (await fetch('version.json?t='+Date.now(),{cache:'no-store'})).json();
- const res=await fetch(URL_,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'verifyAuth',payload:{},initData})});
- const r=await res.json();
- // Role is decided by the server from signed initData. This redirect is only a convenience: every page re-checks on every call.
- let page; if(r.role==='ADMIN')page='ops'; else if(r.role==='SUB_ADMIN')page='teacher'; else if(r.role==='STUDENT'||r.requiresClaimCode)page='student'; else return fail('Your account is not enabled for this app.');
- const want=new URLSearchParams(location.search).get('app'); // optional, honoured only when the server already says the caller is staff
- if(want==='teacher'&&(r.role==='ADMIN'||r.role==='SUB_ADMIN'))page='teacher'; if(want==='ops'&&r.role==='ADMIN')page='ops';
- location.replace(page+'.html?v='+encodeURIComponent(v[page]));
-}catch(e){fail('Could not reach the server. Check your connection.')}
+  const res=await timed(URL_,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'verifyAuth',payload:{},initData})},15000);
+  const text=await res.text(); try{r=JSON.parse(text)}catch(e){return show('The server is busy','Many people are using the app right now. Please try again shortly.',{retry:true,ref:ref()})}
+}catch(e){
+  if(navigator.onLine===false)return show('You are offline','Check your internet connection, then try again.',{retry:true});
+  if(e&&e.name==='AbortError')return show('The server is taking too long','Please try again in a moment.',{retry:true,ref:ref()});
+  return show('Could not reach the server','Check your connection, then try again.',{retry:true,ref:ref()});
+}
+const err=String((r&&(r.error||r.code||r.message))||'');
+if(r&&r.maintenanceMode||/MAINTENANCE_MODE/.test(err))return show('Under maintenance','The app is being updated. Please try again in a few minutes.',{retry:true});
+if(/EXPIRED_INIT_DATA|SESSION_EXPIRED/.test(err))return show('Your session has expired','Close this app and open it again from the bot.',{links:[[BOT,'Open the Telegram bot']]});
+if(/AUTH_FAILED|INVALID_HMAC|MISSING_|USER_PAYLOAD|UNTRUSTED/.test(err))return show('We could not verify your identity','Close this app and open it again from the bot. If it keeps happening, tell the institute.',{links:[[BOT,'Open the Telegram bot']]});
+if(/IDENTITY_CONFLICT/.test(err))return show('This account needs the institute','More than one record matches this Telegram account. The institute must fix it before you continue.');
+if(/TRIAL_EXPIRED/.test(err))return show('Your trial has ended','Contact the institute to enrol and continue.');
+if(/PILOT_NOT_ENROLLED/.test(err))return show('Not in the pilot group yet','The app is being tried with a small group first. Nothing is needed from you.');
+if(/SERVER_BUSY|TOO_MANY_REQUESTS|Service .*failed/.test(err))return show('The server is busy','Many people are using the app right now. Please try again shortly.',{retry:true,ref:ref()});
+// Role is decided by the server from signed initData. This redirect is only a convenience: every page re-checks on every call.
+let page;
+if(r&&r.role==='ADMIN')page='ops'; else if(r&&r.role==='SUB_ADMIN')page='teacher'; else if(r&&(r.role==='STUDENT'||r.requiresClaimCode))page='student';
+else if(r&&r.role==='FORMER_STUDENT')return show('Your course has ended','This account no longer has access to the app. Contact the institute if this is a mistake.');
+else if(/STUDENT_NOT_FOUND|NOT_REGISTERED|UNREGISTERED/.test(err)||(r&&r.ok!==false&&!r.role))return show('This account is not registered','Your Telegram account is not linked to an enrolled student or staff member. Ask the institute for a link code.');
+else return show('Something went wrong','The server could not open the app for this account.',{retry:true,ref:ref()});
+const want=new URLSearchParams(location.search).get('app'); // optional, honoured only when the server already says the caller is staff
+if(want==='teacher'&&(r.role==='ADMIN'||r.role==='SUB_ADMIN'))page='teacher'; if(want==='ops'&&r.role==='ADMIN')page='ops';
+location.replace(page+'.html?v='+ver(page));
 })();
 </script></body></html>

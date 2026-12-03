@@ -215,6 +215,199 @@ applyTheme();render();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
 })();
 </script><script>
+/* CG ERP V4: one network and error layer for the Student, Teacher and OPS builds (CG-05/06/17/19).
+ * - One call(): read and write timeouts, safe resend of reads and busy replies, typed errors.
+ * - Every error the screens show is a CGError whose message is already safe to display: no raw
+ *   backend text, stack, sheet ID or token. The raw text goes to the console with a reference only.
+ * - Telegram: ready/expand, BackButton, theme and viewport events, keyboard focus (CG-12/13/14).
+ * - Sensitive cache is dropped on any auth failure and after a long time hidden (CG-15).
+ * Host supplies window.CG_CONNECT = {url, initData?, retryMs?, readMs?, writeMs?}. */
+const CGNet = (() => {
+'use strict';
+const cfg = window.CG_CONNECT || {};
+const tg = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
+const DESKTOP_KEY = 'cg-ops-desktop';
+const store = (kind => ({
+  get: k => { try { return window[kind].getItem(k); } catch (e) { return null; } },
+  set: (k, v) => { try { window[kind].setItem(k, v); } catch (e) { /* private mode: nothing kept */ } },
+  del: k => { try { window[kind].removeItem(k); } catch (e) { /* ignore */ } }
+}));
+const session = store('sessionStorage'), local = store('localStorage');
+
+/* Identity proof sent with every call: Telegram initData, or a desktop OPS session token. */
+let desktopOk = false; // only the OPS build accepts a desktop session (CG-04)
+function proof() {
+  return cfg.initData || (tg && tg.initData) || (desktopOk && session.get(DESKTOP_KEY)) || '';
+}
+const inTelegram = () => !!(cfg.initData || tg);
+
+/* ---- typed errors ---- */
+const KINDS = {
+  NO_TELEGRAM:     ['Open this app from Telegram', 'Your identity is checked by Telegram. Open the app from the Commerce Gyan bot.', false],
+  NOT_CONFIGURED:  ['This build is not set up', 'The server address is missing from this build. Nothing was sent.', false],
+  AUTH_INVALID:    ['We could not verify your identity', 'Close this app and open it again from the bot. If it keeps happening, report it to the institute.', false],
+  SESSION_EXPIRED: ['Your session has expired', 'For your safety, sessions end after a while. Close this app and open it again from the bot.', false],
+  NOT_REGISTERED:  ['This account is not registered', 'Your Telegram account is not linked to an enrolled student or staff member yet. Ask the institute for a link code.', false],
+  IDENTITY_CONFLICT: ['This account needs the institute', 'More than one record matches this Telegram account. The institute must fix it before you continue.', false],
+  FORBIDDEN:       ['Not available for this account', 'Your role does not include this screen or action.', false],
+  PILOT_EXCLUDED:  ['Not in the pilot group yet', 'This part of the app is being tried with a small group first. Nothing is needed from you.', false],
+  FEATURE_OFF:     ['Not switched on yet', 'The institute has not switched this part of the app on. Nothing is needed from you.', false],
+  MAINTENANCE:     ['Under maintenance', 'The app is being updated. Please try again in a few minutes.', true],
+  OFFLINE:         ['You are offline', 'Check your internet connection, then try again.', true],
+  TIMEOUT:         ['The server is taking too long', 'Nothing was shown from this request. Please try again.', true],
+  UNCONFIRMED:     ['No reply yet', 'The server did not answer in time. This may already be saved: check before sending again.', false],
+  BUSY:            ['The server is busy', 'Many people are using the app right now. Please try again shortly.', true],
+  UNKNOWN:         ['Something went wrong', 'The server could not complete this request.', true],
+  REFUSED:         ['Not accepted', '', false]
+};
+const RULES = [
+  [/EXPIRED_INIT_DATA|SESSION_EXPIRED|SESSION_REVOKED/, 'SESSION_EXPIRED'],
+  [/MISSING_INIT_DATA|MISSING_HASH|MISSING_AUTH_DATE|INVALID_HMAC|USER_PAYLOAD_MISSING|UNTRUSTED_SYNTHETIC|INVALID_TOKEN|MALFORMED_TOKEN|AUTH_FAILED/, 'AUTH_INVALID'],
+  [/IDENTITY_CONFLICT/, 'IDENTITY_CONFLICT'],
+  [/STUDENT_NOT_FOUND|NOT_REGISTERED|TRIAL_EXPIRED|UNREGISTERED/, 'NOT_REGISTERED'],
+  [/PILOT_NOT_ENROLLED/, 'PILOT_EXCLUDED'],
+  [/FEATURE_NOT_ACTIVE|FEATURE_DISABLED_IN_PILOT/, 'FEATURE_OFF'],
+  [/MAINTENANCE_MODE/, 'MAINTENANCE'],
+  [/FORBIDDEN|ADMIN_ONLY|NOT_AUTHORI[SZ]ED|ACCESS_DENIED/, 'FORBIDDEN'],
+  [/SERVER_BUSY|TOO_MANY_REQUESTS|RATE_LIMIT|Service .{0,40}(failed|timed out|unavailable)|Exceeded maximum|[Qq]uota|Lock timeout|try again later/, 'BUSY'],
+  [/\b(TypeError|ReferenceError|RangeError|SyntaxError|Exception)\b|is not defined|is not a function|Cannot read propert|undefined\b.*\bnull\b|\.gs:\d+/, 'UNKNOWN']
+];
+/* Anything that looks like a document ID, token, e-mail or URL is replaced before it is shown. */
+function redact(s) {
+  return String(s || '')
+    .replace(/https?:\/\/\S+/g, '[link]')
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[e-mail]')
+    .replace(/\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{25,}\b/g, '[id]')
+    .replace(/cg_[vd]1\.\S+/g, '[token]');
+}
+function clean(s) {
+  return redact(String(s || '').replace(/^\s*HTTP \d{3}:\s*/, '').replace(/\n\s*at [\s\S]*$/, '')).slice(0, 240);
+}
+let seq = 0;
+const newRef = () => 'C-' + Date.now().toString(36).slice(-5).toUpperCase() + (++seq % 36).toString(36).toUpperCase();
+
+class CGError extends Error {
+  constructor(kind, detail, body) {
+    const k = KINDS[kind] || KINDS.UNKNOWN;
+    const msg = kind === 'REFUSED' ? clean(detail) || 'The server did not accept this request.' : k[1];
+    super(msg);
+    this.kind = kind; this.title = k[0]; this.retry = k[2]; this.body = body || null;
+    this.ref = body && typeof body.ref === 'string' && /^[A-Z]-[A-Z0-9]{4,10}$/.test(body.ref) ? body.ref : null;
+    this.auth = ['AUTH_INVALID', 'SESSION_EXPIRED', 'NOT_REGISTERED', 'IDENTITY_CONFLICT', 'NO_TELEGRAM'].includes(kind);
+    this.gated = kind === 'FEATURE_OFF' || kind === 'PILOT_EXCLUDED';
+    if (['UNKNOWN', 'BUSY', 'MAINTENANCE', 'TIMEOUT', 'UNCONFIRMED'].includes(kind)) this.ref = this.ref || newRef();
+    if (this.ref) console.warn('[CG]', this.ref, kind, clean(detail)); // redacted: safe to share in a report
+  }
+}
+function classify(raw, body) {
+  const s = String(raw || '');
+  if (body && body.maintenanceMode) return new CGError('MAINTENANCE', s, body);
+  if (body && body.requiresClaimCode) return new CGError('REFUSED', 'This Telegram account is not linked to a student yet. Use your link code.', body);
+  for (const [re, kind] of RULES) if (re.test(s) || (body && typeof body.code === 'string' && re.test(body.code))) return new CGError(kind, s, body);
+  return new CGError('REFUSED', s, body);
+}
+
+/* ---- one call ---- */
+const RETRIES = 2, RETRY_MS = cfg.retryMs || 1500;
+const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
+let onAuthFail = () => {};
+function create(safeReads) {
+  const isRead = a => (typeof safeReads === 'function' ? safeReads(a) : safeReads.has ? safeReads.has(a) : safeReads.includes(a));
+  /* Resend (twice at most) only when safe: the server said nothing was saved, or the call is a read.
+   * A write that times out is never resent and never reported as failed: it is UNCONFIRMED. */
+  async function call(action, payload = {}) {
+    if (!cfg.url) throw new CGError('NOT_CONFIGURED');
+    const auth = proof();
+    if (!auth) throw new CGError('NO_TELEGRAM');
+    const read = isRead(action);
+    for (let attempt = 0; ; attempt++) {
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : WRITE_MS);
+      let body, unusable = false;
+      try {
+        // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
+        const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action, payload, initData: auth }), signal: ctl.signal });
+        const text = await res.text();
+        try { body = JSON.parse(text); } catch (e) { unusable = true; throw e; }
+      } catch (e) {
+        if (!(unusable && attempt < RETRIES && read)) {
+          if (navigator.onLine === false) throw new CGError('OFFLINE', String(e));
+          if (e && e.name === 'AbortError') throw new CGError(read ? 'TIMEOUT' : 'UNCONFIRMED', action + ' timed out');
+          throw new CGError(unusable ? 'BUSY' : 'OFFLINE', unusable ? 'unusable reply to ' + action : String(e));
+        }
+      } finally { clearTimeout(timer); }
+      const busy = body && body.code === 'SERVER_BUSY' && body.retryable === true;
+      if (!unusable && !(busy && attempt < RETRIES)) {
+        try { return unwrap(body); } catch (e) { if (e.auth) onAuthFail(e); throw e; }
+      }
+      await new Promise(r => setTimeout(r, RETRY_MS * (attempt + 1) * (1 + Math.random())));
+    }
+  }
+  return call;
+}
+/* A refusal can arrive as ok:false, as {ok:true,data:{error}} or as a bare {error}. */
+function unwrap(body) {
+  const refusal = b => b && typeof b === 'object' && !Array.isArray(b) && (b.ok === false || typeof b.error === 'string' && b.error);
+  const fail = b => { throw classify(b.error || b.message || '', b); };
+  if (body === null || typeof body !== 'object') throw new CGError('BUSY', 'non-object reply');
+  if (refusal(body)) fail(body);
+  const data = !Array.isArray(body) && 'data' in body ? body.data : body;
+  if (refusal(data)) fail(data);
+  return data;
+}
+const asError = e => e instanceof CGError ? e : new CGError('UNKNOWN', e && e.message);
+
+/* ---- lifecycle: drop sensitive data after an auth failure or a long time hidden ---- */
+const HIDDEN_MS = 10 * 60 * 1000;
+function lifecycle({ clear, redraw }) {
+  let hiddenAt = 0;
+  onAuthFail = () => { if (desktopOk && !inTelegram()) session.del(DESKTOP_KEY); clear(); };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > HIDDEN_MS) { clear(); redraw(); }
+    hiddenAt = 0;
+  });
+  window.addEventListener('online', () => redraw());
+  window.addEventListener('offline', () => redraw());
+}
+
+/* ---- Telegram integration ---- */
+function telegram({ isRoot, back, retheme }) {
+  if (tg) {
+    try { tg.ready(); tg.expand(); } catch (e) { /* older client */ }
+    /* In Telegram, "system" theme follows Telegram's theme, not the phone's. */
+    const mm = window.matchMedia.bind(window);
+    window.matchMedia = q => /prefers-color-scheme:\s*dark/.test(q)
+      ? Object.assign(Object.create(mm(q)), { matches: tg.colorScheme === 'dark', media: q }) : mm(q);
+    const vp = () => document.documentElement.style.setProperty('--tg-viewport-height', (tg.viewportStableHeight || window.innerHeight) + 'px');
+    try {
+      tg.onEvent('themeChanged', () => retheme());
+      tg.onEvent('viewportChanged', vp);
+      if (tg.BackButton) tg.BackButton.onClick(() => back());
+    } catch (e) { /* older client */ }
+    vp(); retheme();
+  }
+  /* Keyboard: keep the focused field visible above the on-screen keyboard. */
+  document.addEventListener('focusin', e => {
+    const t = e.target;
+    if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) setTimeout(() => { try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (x) { /* ignore */ } }, 300);
+  });
+  return function sync() {
+    if (!tg || !tg.BackButton) return;
+    try { isRoot() ? tg.BackButton.hide() : tg.BackButton.show(); } catch (e) { /* ignore */ }
+  };
+}
+
+/* ---- pending submissions that must survive a reload or a lost connection ---- */
+const pending = {
+  list: key => { try { return JSON.parse(session.get('cg-pending-' + key) || '[]'); } catch (e) { return []; } },
+  put: (key, items) => items.length ? session.set('cg-pending-' + key, JSON.stringify(items)) : session.del('cg-pending-' + key)
+};
+
+return { CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
+  allowDesktop: () => { desktopOk = true; }, desktop: () => desktopOk && !inTelegram() && !!session.get(DESKTOP_KEY) };
+})();
+</script><script>
 /* CG ERP T80: connects the approved Student V4 screens to the existing ERP backend.
  * Rules: only server data is rendered; every screen without a verified contract says so and
  * performs nothing; no synthetic prototype page stays reachable; no default backend URL.
@@ -223,7 +416,6 @@ applyTheme();render();
 (() => {
 'use strict';
 const cfg = window.CG_CONNECT || {};
-const initData = cfg.initData || (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || '';
 const cache = new Map();
 const LOCAL_ONLY = ['appearance'];
 const PROTOTYPE_ONLY = ['review']; // design-review aid: never a production route
@@ -233,51 +425,20 @@ const protoPages = Object.assign({}, pages);
 const SAFE_READS = ['getStudentMiniAppBootstrap', 'getNotices', 'getStudentFeeLedger', 'getStudentRecoveryStatus', 'getMyFeeStatement',
   'getReferralStatus', 'getResourceCatalogue', 'getMissedClasses', 'getSyllabusTree', 'getCapabilities', 'getMyAttendance', 'getMyAssessments',
   'getMyAttempts', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getProgress', 'getHomeDashboard', 'getMyDoubts', 'getMyPrivacy'];
-const RETRIES = 2, RETRY_MS = cfg.retryMs || 1500;
 
-/* Under load Apps Script answers with a busy reply or a non-JSON error page. Resend (twice at most) only
- * when it is safe: the server said nothing was saved, or the call is a read. A timeout is never resent. */
-async function call(action, payload = {}) {
-  if (!cfg.url) throw new Error('Backend address is not configured.');
-  if (!initData) throw new Error('Open this app from Telegram to verify your identity.');
-  for (let attempt = 0; ; attempt++) {
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 45000);
-    let body, unusable = false;
-    try {
-      // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
-      const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, payload, initData }), signal: ctl.signal });
-      const text = await res.text();
-      try { body = JSON.parse(text); } catch (e) { unusable = true; throw e; }
-    } catch (e) {
-      if (!(unusable && attempt < RETRIES && SAFE_READS.includes(action)))
-        throw new Error(navigator.onLine === false ? 'You are offline.' : 'The server did not give a usable reply.');
-    } finally { clearTimeout(timer); }
-    const busy = body && body.code === 'SERVER_BUSY' && body.retryable === true;
-    if (!unusable && !(busy && attempt < RETRIES)) return unwrap(body);
-    await new Promise(r => setTimeout(r, RETRY_MS * (attempt + 1) * (1 + Math.random())));
-  }
-}
-
-/* A refusal can arrive as ok:false, as {ok:true,data:{error}} or as a bare {error}. */
-function unwrap(body) {
-  const refusal = b => b && typeof b === 'object' && !Array.isArray(b) && (b.ok === false || typeof b.error === 'string' && b.error);
-  const fail = b => { throw new Error(String(b.error || b.message || 'The server refused this request.')); };
-  if (body === null || typeof body !== 'object') throw new Error('The server did not give a usable reply.');
-  if (refusal(body)) fail(body);
-  const data = !Array.isArray(body) && 'data' in body ? body.data : body;
-  if (refusal(data)) fail(data);
-  return data;
-}
+/* Network, timeouts, resend rules and typed, display-safe errors live in net.js (shared). */
+const call = CGNet.create(a => SAFE_READS.includes(a));
+const unwrap = CGNet.unwrap;
 
 /* Returns the cached value, or null after starting the load and drawing loading/error states. */
 function load(key, action, payload) {
   const hit = cache.get(key);
   if (hit && 'value' in hit) return hit;
   if (!hit) {
-    const entry = {};
+    const entry = { t0: Date.now() };
     cache.set(key, entry);
-    call(action, payload).then(v => { entry.value = v; }, e => { entry.error = e.message; })
+    setTimeout(() => { if (cache.get(key) === entry && !('value' in entry) && !entry.error) render(false); }, 6500);
+    call(action, payload).then(v => { entry.value = v; }, e => { entry.err = CGNet.asError(e); entry.error = entry.err.message; if (entry.err.auth) cache.set(key, entry); /* data was dropped; only the error stays */ })
       .finally(() => { if (cache.get(key) === entry) render(false); });
   }
   return null;
@@ -288,12 +449,16 @@ window.cgRefresh = () => { cache.clear(); render(false); };
 function withData(head, wants, draw) {
   const got = wants.map(w => load(w[0], w[1], w[2]));
   const bad = wants.map(w => cache.get(w[0])).find(e => e && e.error);
-  // A server-side gate (BA-06/BA-07) is a decision, not a fault: no retry button.
-  if (bad && /^(FEATURE_NOT_ACTIVE|PILOT_NOT_ENROLLED)\b/.test(String(bad.error)))
-    return (head || title('', 'Not available yet')) + empty('Not switched on yet', 'The institute has not switched this part of the app on. Nothing is needed from you.');
-  if (bad) return head + empty('Could not load this screen', esc(bad.error), 'cgRetry()') +
-    (bad === cache.get('boot') ? buttons(btn('Link student account', "openPage('claimPreview')", 'secondary')) : '');
-  if (got.some(g => !g)) return head + card('<p class="sub" role="status">Loading from the server…</p>');
+  // A server-side gate (BA-06/BA-07) is a decision, not a fault: no retry button. Each kind has its own words (CG-06/18).
+  if (bad) {
+    const e = bad.err || CGNet.asError(new Error(bad.error));
+    const boot = bad === cache.get('boot') && !e.gated;
+    const heading = ['REFUSED', 'UNKNOWN'].includes(e.kind) ? 'Could not load this screen' : e.title;
+    return (head || title('', e.title)) + empty(heading, esc(e.message) + (e.ref ? `<br><span class="tiny">Reference ${esc(e.ref)}</span>` : ''), e.retry ? 'cgRetry()' : '') +
+      (boot && ['REFUSED', 'NOT_REGISTERED', 'FORBIDDEN'].includes(e.kind) ? buttons(btn('Link student account', "openPage('claimPreview')", 'secondary')) : '');
+  }
+  const slow = wants.some(w => { const e = cache.get(w[0]); return e && !('value' in e) && Date.now() - e.t0 > 6000; });
+  if (got.some(g => !g)) return head + card(`<p class="sub" role="status">${slow ? 'Still loading. The server is busy; please wait.' : 'Loading from the server…'}</p>`);
   return head + draw(...got.map(g => g.value));
 }
 
@@ -362,19 +527,49 @@ let quiz = null;
 const blanks = () => quiz.picks.filter((p, i) => p === null && !quiz.results[i]).length;
 const clock = () => { const now = Date.now(); quiz.secs[quiz.i] += (now - quiz.since) / 1000; quiz.since = now; };
 const noAttempt = () => title('PRACTICE', 'No active attempt') + none('No active attempt', 'Start today’s issued set from Practice.') + buttons(btn('Practice', "go('practice')"));
-window.cgQuizReset = () => { quiz = null; };
+window.cgQuizReset = () => { quiz = null; CGNet.session.del('cg-quiz'); CGNet.pending.put('answers', []); };
+/* CG-16: picks survive a reload, and answers not yet confirmed by the server stay in an outbox
+ * (this tab only) that is resent when the connection returns. The server keeps the first attempt. */
+const QUIZ_KEY = 'cg-quiz';
+const saveQuiz = () => { if (quiz) CGNet.session.set(QUIZ_KEY, JSON.stringify({ pack: quiz.pack, picks: quiz.picks, secs: quiz.secs, results: quiz.results })); };
+let flushing = false;
+async function flushAnswers() {
+  const box = CGNet.pending.list('answers');
+  if (flushing || !box.length || navigator.onLine === false) return;
+  flushing = true;
+  let sent = 0;
+  try {
+    for (const item of box) {
+      const r = await call('submitAnswer', item);
+      sent++;
+      CGNet.pending.put('answers', CGNet.pending.list('answers').filter(x => x.qid !== item.qid || x.packageId !== item.packageId));
+      if (quiz && quiz.pack === item.packageId) { const i = quiz.items.findIndex(x => x.qid === item.qid); if (i >= 0 && !quiz.results[i]) quiz.results[i] = r; }
+    }
+  } catch (e) { /* stays in the outbox; tried again on the next reconnect or open */ }
+  flushing = false;
+  if (sent) {
+    for (const k of ['attempts', 'progress', 'revision', 'dashboard']) cache.delete(k);
+    if (quiz && quiz.results.every((x, i) => x || quiz.picks[i] === null)) { quiz.done = true; quiz.error = ''; }
+    saveQuiz(); notify(sent === 1 ? 'Your saved answer was sent.' : `Your ${sent} saved answers were sent.`); render(false);
+  }
+}
+window.addEventListener('online', () => flushAnswers());
 window.cgStartQuiz = () => {
   const items = issued((cache.get('daily') || {}).value);
   if (!items.length) return;
   if (!quiz || quiz.pack !== items[0].packageId) {
     const blank = v => items.map(() => v);
     quiz = { pack: items[0].packageId, items, i: 0, picks: blank(null), secs: blank(0), results: blank(null), since: Date.now(), sending: false, confirm: false, error: '', done: false };
+    try {
+      const kept = JSON.parse(CGNet.session.get(QUIZ_KEY) || 'null');
+      if (kept && kept.pack === quiz.pack && kept.picks.length === items.length) Object.assign(quiz, { picks: kept.picks, secs: kept.secs, results: kept.results });
+    } catch (e) { /* nothing kept */ }
   }
   openPage('quiz');
 };
 window.cgPick = k => {
   if (!quiz || quiz.done || quiz.sending || quiz.results[quiz.i]) return;
-  quiz.picks[quiz.i] = k; quiz.confirm = false; render(false);
+  quiz.picks[quiz.i] = k; quiz.confirm = false; saveQuiz(); render(false);
 };
 window.cgStep = d => {
   if (!quiz || quiz.sending) return;
@@ -397,18 +592,25 @@ async function submit(confirmed) {
   if (blanks() && !confirmed) { run.confirm = true; return render(false); }
   clock();
   Object.assign(run, { sending: true, confirm: false, error: '' }); render(false);
+  const payloadOf = i => { const q = run.items[i]; return { qid: q.qid, selectedIndex: run.picks[i], timeTakenSec: Math.round(run.secs[i]),
+    date: q.date, packageId: q.packageId, packageVersion: q.packageVersion }; };
+  const others = CGNet.pending.list('answers').filter(x => x.packageId !== run.pack || !todo.some(i => run.items[i].qid === x.qid));
+  CGNet.pending.put('answers', others.concat(todo.map(payloadOf)));
+  saveQuiz();
   try {
     for (const i of todo) {
-      const q = run.items[i];
-      const r = await call('submitAnswer', { qid: q.qid, selectedIndex: run.picks[i], timeTakenSec: Math.round(run.secs[i]),
-        date: q.date, packageId: q.packageId, packageVersion: q.packageVersion });
+      const r = await call('submitAnswer', payloadOf(i));
+      CGNet.pending.put('answers', CGNet.pending.list('answers').filter(x => x.qid !== run.items[i].qid || x.packageId !== run.pack));
       if (quiz !== run) return;
-      if (typeof r.isCorrect !== 'boolean' || !Number.isInteger(r.correctOptionIndex)) throw new Error('The server did not return a grade.');
-      run.results[i] = r;
+      if (typeof r.isCorrect !== 'boolean' || !Number.isInteger(r.correctOptionIndex)) throw new CGNet.CGError('UNKNOWN', 'no grade');
+      run.results[i] = r; saveQuiz();
     }
     run.done = true;
     for (const k of ['attempts', 'progress', 'revision', 'dashboard']) cache.delete(k);
-  } catch (e) { run.error = e.message; }
+  } catch (e) {
+    const err = CGNet.asError(e);
+    run.error = err.retry || err.kind === 'UNCONFIRMED' ? err.message + ' Your answers are kept on this phone and are sent again when the connection returns.' : err.message;
+  }
   run.sending = false;
   if (quiz !== run) return;
   if (run.done && page === 'quiz') openPage('result'); else render(false);
@@ -879,7 +1081,7 @@ window.cgClaim = async () => {
     const r = await call('bindStudentClaimCode', { claimCode });
     if (!r.bound || !r.rollNo) throw new Error('The server did not confirm the link.');
     Object.assign(claim, { draft: '', roll: String(r.rollNo) });
-    cache.clear(); quiz = null; Object.assign(doubt, { topic: '', question: '', id: '', error: '' }); // another identity: nothing from before is kept
+    cache.clear(); quiz = null; CGNet.session.del(QUIZ_KEY); Object.assign(doubt, { topic: '', question: '', id: '', error: '' }); // another identity: nothing from before is kept
   } catch (e) { claim.error = e.message; }
   claim.sending = false; render(false);
 };
@@ -914,6 +1116,12 @@ tickets.length = 0;
 window.cgConnected = { wired: Object.keys(wired), localOnly: LOCAL_ONLY, routes: Object.keys(pages), unwrap };
 const banner = document.querySelector('.preview');
 if (banner) banner.textContent = cfg.label || 'Staging build • not production';
+/* CG-12/13/14/15: Telegram back button, theme and viewport; cache dropped on auth failure or long absence. */
+const syncTelegram = CGNet.telegram({ isRoot: () => !stack.length && page === tab, back: () => back(), retheme: () => { applyTheme(); render(false); } });
+const drawn = render;
+render = function (top) { drawn(top); syncTelegram(); };
+CGNet.lifecycle({ clear: () => { cache.clear(); quiz = null; CGNet.session.del(QUIZ_KEY); }, redraw: () => render(false) });
 go('home');
+flushAnswers();
 })();
 </script></body></html>

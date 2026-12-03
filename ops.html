@@ -145,7 +145,7 @@ function r6FilterClaims(f){r6ClaimFilter=f;let c=r6Claims.find(x=>f==='All'||x.s
 function r6ReviewClaim(){if(!r6Owner())return;let c=r6Claims.find(x=>x.id===r6ClaimId),decision=qValue('r6Decision'),reason=qValue('r6ClaimReason');if(!c||!reason){err('Select a claim and enter the evidence / reason.');return}if(r6ClaimReviews.some(x=>x.referralId===c.id)){err('A pending review already exists for this claim.');return}if(decision==='VERIFY'&&!['Captured','Verified'].includes(c.status)||decision==='REJECT'&&!['Captured','Verified'].includes(c.status)||decision==='REVERSE_REVIEW'&&c.status!=='Coins Credited'||decision==='EVALUATE_REVIEW'&&c.status!=='Verified'){err('Action is not available in this claim state.');return}act('Save claim review proposal',()=>{r6ClaimReviews.push({referralId:c.id,decision,reason,state:'LOCAL REVIEW ONLY'});draft={}},'This records a fictional review proposal. It does not verify fraud, credit coins or reverse a posted reward.')}
 views.O34=()=>{let c=r6Claims.find(x=>x.id===r6ClaimId),items=r6Claims.filter(x=>r6ClaimFilter==='All'||x.status===r6ClaimFilter);let options=c?.status==='Coins Credited'?['REVERSE_REVIEW']:c?.status==='Verified'?['EVALUATE_REVIEW','REJECT']:['VERIFY','REJECT'];return heading('Referral review queue','Admin only · no credit, reversal or verification sent')+filters(['All','Captured','Verified','Coins Credited'],r6ClaimFilter,'r6FilterClaims')+`<div class="deskgrid"><div>${items.length?list(...items.map(x=>row('users',x.id,x.status+': '+x.reason,`r6SelectClaim('${x.id}')`,pill(x.id===r6ClaimId?'Selected':x.status)))):empty('No claims in this filter.')}</div><div>${c?card(kv('Selected claim',c.id)+kv('Inquiry',c.lead)+kv('Existing referrer',c.referrer)+kv('Referred student',c.referred)+kv('Current status',c.status)+kv('Evidence',c.reason)+select('r6Decision','Proposed review',options,syncField('r6Decision',options[0]))+area('r6ClaimReason','Evidence reference and reason',syncField('r6ClaimReason'))+actions(btn('Review claim action','r6ReviewClaim()'))+note('Actual eligibility and journal reconciliation must be server-derived. Credited claims cannot be edited; reversal is a separately authorized financial operation.')):empty('Select a claim.')}${sec('Selected claim proposals')}${r6ClaimReviews.filter(x=>x.referralId===r6ClaimId).length?card(r6ClaimReviews.filter(x=>x.referralId===r6ClaimId).map(x=>kv(x.decision,x.state)+note(x.reason)).join('')):empty('No reviews for selected claim.')}</div></div>`+notice('Reconciliation report remains read-only; actual getReferralReconciliation evidence and paired ledger checks are required before activation.');};
 const r6OldReferral=views.O14;views.O14=()=>r6OldReferral()+sec('Referral administration')+list(row('settings','Referral policy versions','Separate version store · full eligibility fields',"openPage('O33')"),row('users','Referral review queue','Verification, evaluation and reversal proposals',"openPage('O34')"));
-let r6LifePeople=[{id:'ST-LIFE-11',roll:'ROLL-LIFE-11',status:'Active',class:'XI',board:'CBSE',session:'2026–27',batch:'XI-A',enrollment:'ENR-LIFE-11'},{id:'ST-LIFE-12',roll:'ROLL-LIFE-12',status:'Active',class:'XII',board:'CBSE',session:'2026–27',batch:'XII-A',enrollment:'ENR-LIFE-12'},{id:'ST-LIFE-OLD',roll:'ROLL-LIFE-OLD',status:'Graduated',class:'XII',board:'CBSE',session:'2025–26',batch:'XII-A',enrollment:'ENR-LIFE-OLD'},{id:'ST-LIFE-WITH',roll:'ROLL-LIFE-WITH',status:'Dropped',class:'XI',board:'BSEB',session:'2025–26',batch:'XI-B',enrollment:'ENR-LIFE-WITH'}],r6LifeId='ST-LIFE-11',r6LifeAction='Promote',r6LifeReviews=[];
+let r6LifePeople=[],r6LifeId='ST-LIFE-11',r6LifeAction='Promote',r6LifeReviews=[];
 const r6LifePerson=()=>r6LifePeople.find(x=>x.id===r6LifeId);
 function r6LifePick(id){if(!r6LifePeople.some(x=>x.id===id))return;r6LifeId=id;r6LifeAction=r6LifePerson().status==='Active'?(r6LifePerson().class==='XI'?'Promote':'Complete course'):'Re-enroll';draft={};render(false)}
 function r6LifeChoose(a){r6LifeAction=a;draft={};render(false)}
@@ -156,7 +156,7 @@ views.O10=()=>{let p=r6LifePerson(),a=r6LifeAction,move=['Promote','Re-enroll'].
 SCREENS.O35=['Finance','Fee policy drafts','Full versioned snapshot; review only','getConfigVersions; getConfigConflicts; saveConfigDraft; approveConfigVersion','MASTER_ERP: CONFIG_VERSIONS'];
 SCREENS.O36=['Finance','Referral reconciliation','Read-only ledger discrepancy review','getReferralReconciliation','MASTER_ERP: referral operation journal, claims, Coin_Ledger'];
 const fDomains={'fees.plans':'Fee plans','fees.installments':'Installments','fees.charges':'Registration & material','fees.discounts':'Discounts & concessions','fees.due_policy':'Due & grace policy'};
-const fBase={'fees.plans':[{id:'PLAN-FIX-1',version:'1',session:'2026-27',board:'CBSE',classLevel:'XI',course:'COMBO-FIX',amountPaise:150000,active:true},{id:'PLAN-FIX-2',version:'1',session:'2026-27',board:'BSEB',classLevel:'XII',course:'COMBO-FIX',amountPaise:140000,active:true}], 'fees.installments':[{planId:'PLAN-FIX-1',planVersion:'1',parts:[{dueOffsetDays:0,shareBp:5000},{dueOffsetDays:30,shareBp:5000}]}], 'fees.charges':[{code:'REGISTRATION',session:'2026-27',amountPaise:50000,active:true},{code:'STUDY_MATERIAL',session:'2026-27',amountPaise:20000,active:true}], 'fees.discounts':{maxTotalBp:3000,rules:[{id:'SIBLING-FIX',kind:'DISCOUNT',mode:'PERCENT_BP',value:1000,requiresApproval:true,active:true}]},'fees.due_policy':{dueDayOfMonth:1,graceDays:5,lateFeeBp:0,restrictAfterDays:null,restrictions:[]}};
+const fBase={};
 let fKey='fees.plans',fIndex=0,fEditing=structuredClone(fBase),fReviews=[],fNew=false;
 const fNum=(id,label,v)=>field(id,label,syncField(id,String(v??'')),'number','min="0" step="0.01"');
 const fText=(id,label,v)=>field(id,label,syncField(id,String(v??'')));
@@ -190,7 +190,7 @@ const ACADEMIC_ROWS=[{"id": "C12-ACC-B1-CH01-T01-S01", "track": "Class 12 · Acc
 // Final candidate: remaining ConfigStore settings and academic hierarchy review, offline only.
 SCREENS.O37=['System Settings','Academic and operational settings','Versioned configuration; review only','getConfigVersions; saveConfigDraft; approveConfigVersion; getConfigConflicts','MASTER_ERP: CONFIG_VERSIONS'];
 const zKeys={'academic.sessions':'Academic sessions','academic.classes':'Classes','academic.boards':'Boards','academic.courses':'Courses','academic.subjects':'Subjects by scope','academic.batches':'Batch definitions','crm.contact_preferences':'Contact preferences','crm.demo':'Physical demo duration','student.roll_format':'Roll number format','brand.profile':'Brand appearance','features.flags':'Non-sensitive feature flags','comms.activation_instructions':'Activation instructions','comms.bot_link':'Bot link'};
-const zBase={'academic.sessions':['2026-27','2027-28'],'academic.classes':['XI','XII'],'academic.boards':['CBSE','BSEB'],'academic.courses':['COMBO-FIX','SINGLE-FIX'],'academic.subjects':{XI:['Accountancy','Business Studies','Micro Economics','Statistics'],XII:['Accountancy','Business Studies','Macro Economics','Indian Economics']},'academic.batches':[{id:'B-FIX-11',session:'2026-27',active:true,classes:['XI'],boards:['CBSE','BSEB'],courses:['COMBO-FIX'],capacity:30},{id:'B-FIX-12',session:'2026-27',active:true,classes:['XII'],boards:['CBSE','BSEB'],courses:['COMBO-FIX'],capacity:30}],'crm.contact_preferences':['Student','Parent'],'crm.demo':{durationDays:3},'student.roll_format':{pattern:'CG-{SEQ}',width:4},'brand.profile':{instituteId:'CG-DEMO',displayName:'Commerce with Gyan',defaultTheme:'SYSTEM'},'features.flags':{'demo.compact_ui':true},'comms.activation_instructions':{text:'Open the verified coaching app and follow the account activation instructions.'},'comms.bot_link':{url:'https://example.invalid/demo'}};
+const zBase={};
 let zKey='academic.sessions',zRecord=0,zDrafts=[],zEdits={};
 const zListKeys=new Set(['academic.sessions','academic.classes','academic.boards','academic.courses','crm.contact_preferences']);
 function zValue(){return structuredClone(zBase[zKey]);}
@@ -230,24 +230,7 @@ function zAcademicSelect(id,label,options,value,kind){return `<div class="field"
 views.O38=()=>{let ts=ACADEMIC_ROWS.filter(x=>x.track===zTrack),chapters=[...new Set(ts.map(x=>x.chapter))],cs=ts.filter(x=>x.chapter===zChapter),groups=[...new Set(cs.map(x=>x.group))],rs=cs.filter(x=>x.group===zGroup),q=zSearch.toLowerCase();if(q)rs=rs.filter(x=>(x.topic+' '+x.id).toLowerCase().includes(q));return heading('Proposed topic hierarchy','797 canonical records · title grouping only')+notice('Owner-confirmed common teaching syllabus: CBSE + BSEB. Existing Board identity remains separate. No syllabus migration; content accuracy and linked resource readiness remain subject to approval.')+`<div class="deskgrid"><div>${card(zAcademicSelect('zTrack','Class / subject / book',zTracks,zTrack,'track')+zAcademicSelect('zChapter','Chapter',['',...chapters],zChapter,'chapter')+zAcademicSelect('zGroup','Proposed topic group',['',...groups],zGroup,'group')+field('zAcademicSearch','Search selected group',zSearch,'text','placeholder="Topic or canonical ID"')+actions(btn('Search',"zAcademicSet('search',qValue('zAcademicSearch'))" ,'secondary'))+note('Selected group: '+rs.length+' matching records'))}</div><div>${(rs.length?rs.map(x=>card(`<h3>${esc(x.topic)}</h3>`+kv('Canonical ID',x.id)+kv('Teaching boards','CBSE · BSEB')+kv('Scope review',COMMON_SCOPE[x.id])+kv('Existing delivery',x.delivery)+kv('Status','Unapproved proposal')+`<details class="common-content-review"><summary>Review source and proposed correction</summary><p><strong>Original subtopic</strong></p><p>${esc(COMMON_CONTENT[x.id][0])}</p><p><strong>${esc(COMMON_CONTENT[x.id][2]||'Review status')}</strong></p><p>${esc(COMMON_CONTENT[x.id][1]||'No targeted correction recorded; content is not certified.')}</p></details>`+note(x.finding||'Linked resources and content verification pending.'))).join(''):empty('Select a chapter and group to inspect original records.'))}</div></div>`+actions(goBtn('Back to curriculum review','O17'))};
 const zCurriculum=views.O17;views.O17=()=>zCurriculum()+list(row('book','Browse proposed hierarchy','All 797 canonical IDs, original topics and review notes',"openPage('O38')"));
 
-const SOURCE_TEMPLATES=[
-    ["WELCOME", "Inquiry acknowledgement", "Namaste {Name}! Commerce with Gyan mein aapka swagat hai. Class {Class}, {Board}, session {Session}, course {Course} ki inquiry darj ho gayi hai. Inquiry ID: {Inquiry_ID}."],
-    ["DEMO_INVITE", "Demo confirmation", "Namaste {Name}, aapki demo class {Demo_Date} ko {Demo_Time} par {Batch} mein schedule hai."],
-    ["DEMO_REMINDER", "Demo reminder", "Namaste {Name}, aapki demo class {Demo_Date}, {Demo_Time} par hai. Batch: {Batch}."],
-    ["DEMO_DAY3_COUNSELING", "Demo completion", "Namaste {Name}, aapka demo complete ho gaya hai. Admission ya course sambandhi prashn ke liye humse sampark karein."],
-    ["ABSENT_DEMO_FOLLOWUP", "Missed demo", "Namaste {Name}, aapki demo class miss ho gayi. Naya slot chahiye to batayein."],
-    ["FOLLOWUP", "Follow-up", "Namaste {Name}, Class {Class} admission ke sambandh mein follow-up kar rahe hain. Koi prashn ho to batayein."],
-    ["COMBO_OFFER", "Approved fee quotation", "Namaste {Name}, {Course} ({Session}) ki approved fee ₹{Fee}. Plan: {Plan}. Valid until {Quote_Expiry}."],
-    ["JOIN_THANKS", "Admission confirmation", "Badhai ho {Name}! Admission confirm hai. Roll No: {Roll_No}. Batch: {Batch}. Session: {Session}."],
-    ["SWOT_RECEIPT_SHARE", "Receipt", "Namaste {Name}, payment ₹{Amount} darj hua. Receipt: {Receipt_ID}. Baki: ₹{Balance}."],
-    ["ACTIVATION", "Telegram activation instructions", "Namaste {Name}, aapka verified ERP access activate karne ke liye {Bot_Link} kholen. Activation instructions: {Activation_Instructions}."],
-    ["NO_RESPONSE", "No response", "Namaste {Name}, agar aap admission ki jankari chahte hain to reply karein. Agar messages nahi chahte to hume batayein."],
-    ["FUTURE_SESSION", "Future session", "Namaste {Name}, aapki {Session} session ki inquiry ke sambandh mein sampark kar rahe hain."],
-    ["TRIAL_CONFIRM", "Trial confirmation", "Namaste {Name}, aapka trial {Trial_Start} se {Trial_End} tak hai. Access instructions: {Access_Instructions}."],
-    ["TRIAL_EXPIRY", "Trial expiry", "Namaste {Name}, aapka trial {Trial_End} ko samapt hoga. Admission ki jankari ke liye sampark karein."],
-    ["FEE_DUE", "Fee reminder", "Namaste {Name}, verified baki fees ₹{Balance}, due date {Due_Date}."],
-    ["BATCH_DETAILS", "Batch timetable", "Namaste {Name}, aapka batch {Batch}, timing {Batch_Time}."]
-  ];
+const SOURCE_TEMPLATES=[];
 const SOURCE_PLACEHOLDERS=["Name", "Class", "Board", "Session", "Course", "Inquiry_ID", "Demo_Date", "Demo_Time", "Batch", "Batch_Time", "Fee", "Plan", "Quote_Expiry", "Roll_No", "Amount", "Receipt_ID", "Balance", "Due_Date", "Bot_Link", "Activation_Instructions", "Trial_Start", "Trial_End", "Access_Instructions"];
 // Closure delta: local simulations only. Real template definitions are supplied source snapshots.
 SCREENS.O39=['System Settings','New batch proposal','Append a distinct batch to the authoritative configuration snapshot','saveConfigDraft; approveConfigVersion','CONFIG_VERSIONS / academic.batches'];
@@ -260,7 +243,7 @@ const beforeNewBatch=views.O37;views.O37=()=>beforeNewBatch()+list(row('users','
 let templateRows=SOURCE_TEMPLATES.map(([templateKey,stage,body])=>({templateKey,stage,body,language:'Hinglish',version:1,status:'DRAFT',active:false,reason:'Source package sample'}));
 let tplKey='WELCOME',tplLanguage='Hinglish',tplVersion=1,tplPreview='',tplEdits={},tplActivation=[];
 const tplAllowed=SOURCE_PLACEHOLDERS;
-const tplSample={Name:'Sample Learner',Class:'XI',Board:'CBSE',Session:'2026-27',Course:'Sample course',Inquiry_ID:'INQ-DEMO-01',Demo_Date:'03 Dec 2026',Demo_Time:'4:00 PM',Batch:'Sample batch',Batch_Time:'4:00 PM',Fee:'1,500',Plan:'Sample plan',Quote_Expiry:'07 Dec 2026',Roll_No:'DEMO-001',Amount:'500',Receipt_ID:'DEMO-004',Balance:'1,000',Due_Date:'05 Dec 2026',Bot_Link:'https://example.invalid/verified-app',Activation_Instructions:'Follow the verified activation instructions.',Trial_Start:'01 Dec 2026',Trial_End:'08 Dec 2026',Access_Instructions:'Open the verified app.'};
+const tplSample={};
 function tplBodyError(body){if(!body.trim())return 'BODY_REQUIRED';if(body.length>2000)return 'BODY_TOO_LONG';let p=[...new Set((body.match(/\{[A-Za-z0-9_]+\}/g)||[]).map(x=>x.slice(1,-1)))];let unknown=p.filter(x=>!tplAllowed.includes(x));if(unknown.length)return 'UNKNOWN_PLACEHOLDER: '+unknown.join(', ');if(/[{}]/.test(body.replace(/\{[A-Za-z0-9_]+\}/g,'')))return 'MALFORMED_PLACEHOLDER';if(/(?:^|[^a-z0-9])(?:t\.me|telegram\.me)\/|tg:\/\//i.test(body))return 'TELEGRAM_LINK: use {Bot_Link}';if([/₹\s*\d/,/\b(?:rs\.?|inr)\s*\d/i,/\d\s*%/,/\b\d{4}-\d{1,2}-\d{1,2}\b/,/\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b/,/\bC\d{1,2}_[A-Z]+\b/].some(r=>r.test(body)))return 'HARDCODED_VALUE: use variables';return ''}
 function tplSelected(){return templateRows.find(x=>x.templateKey===tplKey&&x.language===tplLanguage&&x.version===tplVersion)||null}
 function tplSwitch(key,lang,ver){let available=templateRows.filter(x=>x.templateKey===key);if(!available.some(x=>x.language===lang))lang=available[0]?.language||'Hinglish';tplEdits[[tplKey,tplLanguage,tplVersion].join('|')]=structuredClone(draft);tplKey=key;tplLanguage=lang;let rows=templateRows.filter(x=>x.templateKey===key&&x.language===lang);tplVersion=Number(ver)||Math.max(0,...rows.map(x=>x.version));draft=structuredClone(tplEdits[[tplKey,tplLanguage,tplVersion].join('|')]||{});tplPreview='';render(false)}
@@ -271,7 +254,7 @@ function tplActivateReview(){if(!r6Owner())return;let x=tplSelected();if(!x||x.s
 function tplSelector(id,label,opts,v,handler){return `<div class="field"><label for="${id}">${esc(label)}</label><select id="${id}" onchange="${handler}">${opts.map(s=>`<option ${String(s)===String(v)?'selected':''}>${esc(s)}</option>`).join('')}</select></div>`}
 views.O25=()=>{let r=tplSelected(),keys=[...new Set(templateRows.map(x=>x.templateKey))],languages=[...new Set(templateRows.filter(x=>x.templateKey===tplKey).map(x=>x.language))],versions=templateRows.filter(x=>x.templateKey===tplKey&&x.language===tplLanguage).sort((a,b)=>b.version-a.version);return heading('Message template versions','Owner/admin · no message is sent')+notice('Source package examples are DRAFT samples, not live active templates. Actual values are resolved from verified records at preparation time.')+`<div class="deskgrid closure-form"><div>${card('<div class="triple">'+tplSelector('tplKey','Existing template',keys,tplKey,'tplSwitch(this.value,\'Hinglish\',0)')+tplSelector('tplLanguage','Language',languages.length?languages:[tplLanguage],tplLanguage,'tplSwitch(tplKey,this.value,0)')+tplSelector('tplVersion','Version',versions.map(x=>x.version),tplVersion,'tplSwitch(tplKey,tplLanguage,this.value)')+'</div><div class="pair">'+field('tplKeyEdit','Template key · new or existing',syncField('tplKeyEdit',tplKey))+field('tplLanguageEdit','Language',syncField('tplLanguageEdit',tplLanguage))+'</div>'+field('tplStage','Stage',syncField('tplStage',r?.stage||''))+area('tplBody','Message body',syncField('tplBody',r?.body||''))+area('tplReason','Change reason',syncField('tplReason'))+actions(btn('Preview sample','tplPreviewBody()','secondary'),btn('Save new draft','tplSave()')))}</div><div>${sec('Last validated sample preview')}${tplPreview?card(`<p style="white-space:pre-wrap">${esc(tplPreview)}</p>`+note('Fictional substitution only. No message preparation, sending or real code.')):empty('Validate and preview the edited draft.')}${sec('Allowed placeholders')}${card(note(tplAllowed.map(x=>'{'+x+'}').join(' · ')))}${sec('Version history')}${versions.map(x=>card(kv('Version',x.version)+kv('State',tplActivation.includes([x.templateKey,x.language,x.version].join('|'))?'DRAFT · activation review pending':x.status)+note(x.reason))).join('')||empty('No existing version.')}${actions(btn('Review saved version activation','tplActivateReview()','secondary',!r||r.status!=='DRAFT'))}${note('Use TemplateStore / WA_Templates. No hardcoded fees, dates, discounts or activation links. Real activation remains gated.')}</div></div>`};
 
-const REFERENCE_SNAPSHOT={"C12-ACC-B1-CH01-T01-S01":["MAPPING ROW EXISTS","1",10,"Planned"],"C12-ACC-B1-CH01-T02-S01":["MAPPING ROW EXISTS","1",0,""],"C12-ACC-B1-CH01-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T09-S01":["MAPPING ROW EXISTS","0",1,""],"C12-ACC-B1-CH01-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T13-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T14-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T15-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T16-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T17-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T18-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T19-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T20-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T21-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T22-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T23-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T24-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T25-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T26-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH01-T27-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C12-ACC-B1-CH02-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T13-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T14-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T15-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T16-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T17-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T18-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T19-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T20-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T21-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T22-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T23-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T24-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T25-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH02-T26-S01":["NO MAPPING ROW","",0,""],"C12-ACC-B1-CH03-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-ACC-B1-CH03-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH03-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH03-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH03-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH03-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH03-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH03-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH03-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH04-T01-S01":["MAPPING ROW EXISTS","0",20,""],"C12-ACC-B1-CH04-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH04-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH04-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B1-CH04-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH01-T01-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH01-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH01-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH01-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH01-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH01-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH01-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH01-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH01-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH01-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH02-T01-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH02-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH02-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH02-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH02-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH03-T01-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH03-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH03-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH03-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH03-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH03-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH04-T01-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH04-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH04-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH04-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH04-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH05-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-ACC-B2-CH05-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH05-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH05-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH05-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH05-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH06-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C12-ACC-B2-CH06-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH06-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH06-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH06-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH06-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH06-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH06-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH06-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-ACC-B2-CH06-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH01-T01-S01":["MAPPING ROW EXISTS","0",1,""],"C12-BST-B1-CH01-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH01-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH01-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH01-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH01-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH01-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH01-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH01-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH01-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH01-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH01-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH01-T13-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH01-T14-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C12-BST-B1-CH02-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T13-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T14-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T15-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T16-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T17-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T18-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T19-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T20-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T21-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T22-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH02-T23-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH03-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-BST-B1-CH03-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH03-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH03-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH03-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH03-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH03-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH03-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH03-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH03-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH04-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-BST-B1-CH04-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH04-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH04-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH04-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH04-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH04-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH05-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C12-BST-B1-CH05-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH05-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH05-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH05-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH05-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH05-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH05-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH05-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH05-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH06-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-BST-B1-CH06-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH06-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH06-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH06-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH06-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH06-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH06-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH07-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-BST-B1-CH07-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH07-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH07-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH07-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH07-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH07-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH07-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH07-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH07-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH07-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH08-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-BST-B1-CH08-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH08-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH08-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH08-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B1-CH08-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH09-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C12-BST-B2-CH09-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH09-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH09-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH09-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH09-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH09-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH09-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH09-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH09-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH09-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH10-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-BST-B2-CH10-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH10-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH10-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH10-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH10-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH10-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH10-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH11-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C12-BST-B2-CH11-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH11-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH11-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH11-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH11-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH11-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH11-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH11-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH11-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH12-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-BST-B2-CH12-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH12-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH12-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH12-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH12-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH12-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CH12-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-BST-B2-CHX01-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-BST-B2-CHPW-T01-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH01-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C12-IED-B1-CH01-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH01-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH01-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH01-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH01-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH01-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH01-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH02-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-IED-B1-CH02-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH02-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH02-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH02-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH02-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH02-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH02-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH02-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH02-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH03-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C12-IED-B1-CH03-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH03-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH03-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH03-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH03-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH03-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH03-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH03-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH04-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-IED-B1-CH04-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH04-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH04-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH04-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH04-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH04-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH05-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-IED-B1-CH05-T02-S01":["MAPPING ROW EXISTS","0",1,""],"C12-IED-B1-CH05-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH05-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH05-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH05-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH05-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH05-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH06-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-IED-B1-CH06-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH06-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH06-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH06-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH06-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH06-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH06-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH07-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C12-IED-B1-CH07-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH07-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH07-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH07-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH07-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH07-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH07-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH08-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-IED-B1-CH08-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH08-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH08-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH08-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH08-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH08-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH08-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH09-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-IED-B1-CH09-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH09-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH09-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH09-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH09-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH09-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH09-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH10-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C12-IED-B1-CH10-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH10-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH10-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH10-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH10-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH10-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH10-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH10-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-IED-B1-CH10-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH01-T01-S01":["MAPPING ROW EXISTS","0",21,""],"C12-MAC-B1-CH01-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH01-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH01-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH01-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH01-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH01-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH01-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T01-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T13-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH02-T14-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH03-T01-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH03-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH03-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH03-T04-S01":["MAPPING ROW EXISTS","0",11,""],"C12-MAC-B1-CH03-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH03-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH03-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH03-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH03-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH03-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH04-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C12-MAC-B1-CH04-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH04-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH04-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH04-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH04-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH04-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH04-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH04-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH04-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH04-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH05-T01-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH05-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH05-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH05-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH05-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH05-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH05-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH05-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH05-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH06-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C12-MAC-B1-CH06-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH06-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH06-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH06-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH06-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH06-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH06-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C12-MAC-B1-CH06-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C11-ACC-B1-CH01-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T13-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T14-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T15-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T16-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T17-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T18-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T19-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T20-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T21-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T22-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T23-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T24-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T25-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T26-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T27-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T28-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T29-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T30-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T31-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T32-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH01-T33-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH02-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C11-ACC-B1-CH02-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH02-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH02-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH02-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH02-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH02-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH02-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH02-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH02-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH02-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH02-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH02-T13-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH02-T14-S01":["NO MAPPING ROW","",0,""],"C11-ACC-B1-CH02-T15-S01":["NO MAPPING ROW","",0,""],"C11-ACC-B1-CH03-T01-S01":["MAPPING ROW EXISTS","0",12,""],"C11-ACC-B1-CH03-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH03-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH03-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH03-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH03-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH03-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH03-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH03-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH03-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH03-T11-S01":["NO MAPPING ROW","",0,""],"C11-ACC-B1-CH04-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-ACC-B1-CH04-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH04-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH04-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH04-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH04-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH04-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH04-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH05-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C11-ACC-B1-CH05-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH05-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH05-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH05-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH05-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH05-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH06-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-ACC-B1-CH06-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH06-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH06-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH06-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH06-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH06-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH06-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH06-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH06-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH06-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH07-T01-S01":["MAPPING ROW EXISTS","0",1,""],"C11-ACC-B1-CH07-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH07-T03-S01":["MAPPING ROW EXISTS","0",10,""],"C11-ACC-B1-CH07-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH07-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH07-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH07-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH07-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH07-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH07-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH07-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH08-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-ACC-B1-CH08-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH08-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH08-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH08-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH08-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH08-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH08-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH09-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-ACC-B1-CH09-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH09-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH10-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-ACC-B1-CH10-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH10-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH10-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH10-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH10-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH10-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH10-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B1-CH10-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-ACC-B2-CHPX-T01-S01":["MAPPING ROW EXISTS","0",67,""],"C11-BST-B1-CH01-T01-S01":["NO MAPPING ROW","",11,""],"C11-BST-B1-CH01-T02-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH01-T03-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH01-T04-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH01-T05-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH01-T06-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH01-T07-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH01-T08-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH01-T09-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T01-S01":["NO MAPPING ROW","",10,""],"C11-BST-B1-CH02-T02-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T03-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T04-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T05-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T06-S01":["NO MAPPING ROW","",1,""],"C11-BST-B1-CH02-T07-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T08-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T09-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T10-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T11-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T12-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T13-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T14-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T15-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T16-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T17-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T18-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T19-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T20-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH02-T21-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T01-S01":["NO MAPPING ROW","",10,""],"C11-BST-B1-CH03-T02-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T03-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T04-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T05-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T06-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T07-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T08-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T09-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T10-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T11-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T12-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T13-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T14-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T15-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T16-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T17-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T18-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T19-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T20-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T21-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH03-T22-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T01-S01":["NO MAPPING ROW","",11,""],"C11-BST-B1-CH04-T02-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T03-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T04-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T05-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T06-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T07-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T08-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T09-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T10-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T11-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T12-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T13-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T14-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T15-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T16-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T17-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T18-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T19-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T20-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T21-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH04-T22-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH05-T01-S01":["NO MAPPING ROW","",10,""],"C11-BST-B1-CH05-T02-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH05-T03-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH06-T01-S01":["NO MAPPING ROW","",10,""],"C11-BST-B1-CH06-T02-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH06-T03-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH06-T04-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH06-T05-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH06-T06-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH07-T01-S01":["NO MAPPING ROW","",11,""],"C11-BST-B1-CH07-T02-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH07-T03-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH07-T04-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH08-T01-S01":["NO MAPPING ROW","",10,""],"C11-BST-B1-CH08-T02-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH08-T03-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH08-T04-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH08-T05-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH09-T01-S01":["NO MAPPING ROW","",10,""],"C11-BST-B1-CH09-T02-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH09-T03-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH09-T04-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH09-T05-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH10-T01-S01":["NO MAPPING ROW","",10,""],"C11-BST-B1-CH10-T02-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH10-T03-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH10-T04-S01":["NO MAPPING ROW","",0,""],"C11-BST-B1-CH10-T05-S01":["NO MAPPING ROW","",0,""],"C11-MIC-B1-CH01-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-MIC-B1-CH01-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH01-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH01-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH01-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH01-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH01-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH02-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-MIC-B1-CH02-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH02-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH02-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH02-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH02-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH02-T07-S01":["MAPPING ROW EXISTS","0",1,""],"C11-MIC-B1-CH02-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH02-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH02-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH02-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH02-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH03-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C11-MIC-B1-CH03-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH03-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH03-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH03-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH04-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-MIC-B1-CH04-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH04-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH04-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH04-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH04-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH04-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH05-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-MIC-B1-CH05-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH05-T03-S01":["MAPPING ROW EXISTS","0",1,""],"C11-MIC-B1-CH05-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH05-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH05-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH05-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH05-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH05-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH05-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH06-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C11-MIC-B1-CH06-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH06-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH07-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-MIC-B1-CH07-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH07-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH07-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH08-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-MIC-B1-CH08-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH08-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH08-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH08-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH08-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH09-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-MIC-B1-CH09-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH09-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH09-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH09-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH09-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH09-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-MIC-B1-CH09-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH01-T01-S01":["MAPPING ROW EXISTS","0",20,""],"C11-STA-B1-CH01-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH01-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH01-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH01-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH01-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH01-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH01-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH01-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH01-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH01-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH01-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH01-T13-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH01-T14-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T01-S01":["MAPPING ROW EXISTS","0",20,""],"C11-STA-B1-CH02-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T13-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T14-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T15-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T16-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T17-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T18-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T19-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T20-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T21-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T22-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T23-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T24-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T25-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH02-T26-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-STA-B1-CH03-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T07-S01":["MAPPING ROW EXISTS","0",1,""],"C11-STA-B1-CH03-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T13-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T14-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T15-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T16-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH03-T17-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-STA-B1-CH04-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T13-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T14-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T15-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T16-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T17-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T18-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T19-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T20-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH04-T21-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-STA-B1-CH05-T02-S01":["MAPPING ROW EXISTS","0",1,""],"C11-STA-B1-CH05-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T13-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T14-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T15-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T16-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH05-T17-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH06-T01-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH06-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH06-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH06-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH06-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH06-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH06-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH07-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-STA-B1-CH07-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH07-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH07-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH07-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH07-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH07-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH07-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH07-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH07-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH07-T11-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH07-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T01-S01":["MAPPING ROW EXISTS","0",10,""],"C11-STA-B1-CH08-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T04-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T05-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T06-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T07-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T08-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T09-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T10-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T11-S01":["MAPPING ROW EXISTS","0",11,""],"C11-STA-B1-CH08-T12-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T13-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T14-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T15-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH08-T16-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH09-T01-S01":["MAPPING ROW EXISTS","0",11,""],"C11-STA-B1-CH09-T02-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH09-T03-S01":["MAPPING ROW EXISTS","0",0,""],"C11-STA-B1-CH09-T04-S01":["MAPPING ROW EXISTS","0",0,""]};
+const REFERENCE_SNAPSHOT={};
 SCREENS.O40=['Academic Operations','Reference readiness','Read-only snapshot of actual reference coverage','No write endpoint','Final Syllabus Planner / Master Question Repository'];
 let refFilter='Missing map',refScope='All',refPage=0;
 function refSelect(kind,value){if(kind==='scope')refScope=value;else refFilter=value;refPage=0;render(false)}
@@ -334,6 +317,199 @@ setTheme('system');render();$('dialog').addEventListener('cancel',()=>pendingAct
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
 })();
 </script><script>
+/* CG ERP V4: one network and error layer for the Student, Teacher and OPS builds (CG-05/06/17/19).
+ * - One call(): read and write timeouts, safe resend of reads and busy replies, typed errors.
+ * - Every error the screens show is a CGError whose message is already safe to display: no raw
+ *   backend text, stack, sheet ID or token. The raw text goes to the console with a reference only.
+ * - Telegram: ready/expand, BackButton, theme and viewport events, keyboard focus (CG-12/13/14).
+ * - Sensitive cache is dropped on any auth failure and after a long time hidden (CG-15).
+ * Host supplies window.CG_CONNECT = {url, initData?, retryMs?, readMs?, writeMs?}. */
+const CGNet = (() => {
+'use strict';
+const cfg = window.CG_CONNECT || {};
+const tg = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
+const DESKTOP_KEY = 'cg-ops-desktop';
+const store = (kind => ({
+  get: k => { try { return window[kind].getItem(k); } catch (e) { return null; } },
+  set: (k, v) => { try { window[kind].setItem(k, v); } catch (e) { /* private mode: nothing kept */ } },
+  del: k => { try { window[kind].removeItem(k); } catch (e) { /* ignore */ } }
+}));
+const session = store('sessionStorage'), local = store('localStorage');
+
+/* Identity proof sent with every call: Telegram initData, or a desktop OPS session token. */
+let desktopOk = false; // only the OPS build accepts a desktop session (CG-04)
+function proof() {
+  return cfg.initData || (tg && tg.initData) || (desktopOk && session.get(DESKTOP_KEY)) || '';
+}
+const inTelegram = () => !!(cfg.initData || tg);
+
+/* ---- typed errors ---- */
+const KINDS = {
+  NO_TELEGRAM:     ['Open this app from Telegram', 'Your identity is checked by Telegram. Open the app from the Commerce Gyan bot.', false],
+  NOT_CONFIGURED:  ['This build is not set up', 'The server address is missing from this build. Nothing was sent.', false],
+  AUTH_INVALID:    ['We could not verify your identity', 'Close this app and open it again from the bot. If it keeps happening, report it to the institute.', false],
+  SESSION_EXPIRED: ['Your session has expired', 'For your safety, sessions end after a while. Close this app and open it again from the bot.', false],
+  NOT_REGISTERED:  ['This account is not registered', 'Your Telegram account is not linked to an enrolled student or staff member yet. Ask the institute for a link code.', false],
+  IDENTITY_CONFLICT: ['This account needs the institute', 'More than one record matches this Telegram account. The institute must fix it before you continue.', false],
+  FORBIDDEN:       ['Not available for this account', 'Your role does not include this screen or action.', false],
+  PILOT_EXCLUDED:  ['Not in the pilot group yet', 'This part of the app is being tried with a small group first. Nothing is needed from you.', false],
+  FEATURE_OFF:     ['Not switched on yet', 'The institute has not switched this part of the app on. Nothing is needed from you.', false],
+  MAINTENANCE:     ['Under maintenance', 'The app is being updated. Please try again in a few minutes.', true],
+  OFFLINE:         ['You are offline', 'Check your internet connection, then try again.', true],
+  TIMEOUT:         ['The server is taking too long', 'Nothing was shown from this request. Please try again.', true],
+  UNCONFIRMED:     ['No reply yet', 'The server did not answer in time. This may already be saved: check before sending again.', false],
+  BUSY:            ['The server is busy', 'Many people are using the app right now. Please try again shortly.', true],
+  UNKNOWN:         ['Something went wrong', 'The server could not complete this request.', true],
+  REFUSED:         ['Not accepted', '', false]
+};
+const RULES = [
+  [/EXPIRED_INIT_DATA|SESSION_EXPIRED|SESSION_REVOKED/, 'SESSION_EXPIRED'],
+  [/MISSING_INIT_DATA|MISSING_HASH|MISSING_AUTH_DATE|INVALID_HMAC|USER_PAYLOAD_MISSING|UNTRUSTED_SYNTHETIC|INVALID_TOKEN|MALFORMED_TOKEN|AUTH_FAILED/, 'AUTH_INVALID'],
+  [/IDENTITY_CONFLICT/, 'IDENTITY_CONFLICT'],
+  [/STUDENT_NOT_FOUND|NOT_REGISTERED|TRIAL_EXPIRED|UNREGISTERED/, 'NOT_REGISTERED'],
+  [/PILOT_NOT_ENROLLED/, 'PILOT_EXCLUDED'],
+  [/FEATURE_NOT_ACTIVE|FEATURE_DISABLED_IN_PILOT/, 'FEATURE_OFF'],
+  [/MAINTENANCE_MODE/, 'MAINTENANCE'],
+  [/FORBIDDEN|ADMIN_ONLY|NOT_AUTHORI[SZ]ED|ACCESS_DENIED/, 'FORBIDDEN'],
+  [/SERVER_BUSY|TOO_MANY_REQUESTS|RATE_LIMIT|Service .{0,40}(failed|timed out|unavailable)|Exceeded maximum|[Qq]uota|Lock timeout|try again later/, 'BUSY'],
+  [/\b(TypeError|ReferenceError|RangeError|SyntaxError|Exception)\b|is not defined|is not a function|Cannot read propert|undefined\b.*\bnull\b|\.gs:\d+/, 'UNKNOWN']
+];
+/* Anything that looks like a document ID, token, e-mail or URL is replaced before it is shown. */
+function redact(s) {
+  return String(s || '')
+    .replace(/https?:\/\/\S+/g, '[link]')
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[e-mail]')
+    .replace(/\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{25,}\b/g, '[id]')
+    .replace(/cg_[vd]1\.\S+/g, '[token]');
+}
+function clean(s) {
+  return redact(String(s || '').replace(/^\s*HTTP \d{3}:\s*/, '').replace(/\n\s*at [\s\S]*$/, '')).slice(0, 240);
+}
+let seq = 0;
+const newRef = () => 'C-' + Date.now().toString(36).slice(-5).toUpperCase() + (++seq % 36).toString(36).toUpperCase();
+
+class CGError extends Error {
+  constructor(kind, detail, body) {
+    const k = KINDS[kind] || KINDS.UNKNOWN;
+    const msg = kind === 'REFUSED' ? clean(detail) || 'The server did not accept this request.' : k[1];
+    super(msg);
+    this.kind = kind; this.title = k[0]; this.retry = k[2]; this.body = body || null;
+    this.ref = body && typeof body.ref === 'string' && /^[A-Z]-[A-Z0-9]{4,10}$/.test(body.ref) ? body.ref : null;
+    this.auth = ['AUTH_INVALID', 'SESSION_EXPIRED', 'NOT_REGISTERED', 'IDENTITY_CONFLICT', 'NO_TELEGRAM'].includes(kind);
+    this.gated = kind === 'FEATURE_OFF' || kind === 'PILOT_EXCLUDED';
+    if (['UNKNOWN', 'BUSY', 'MAINTENANCE', 'TIMEOUT', 'UNCONFIRMED'].includes(kind)) this.ref = this.ref || newRef();
+    if (this.ref) console.warn('[CG]', this.ref, kind, clean(detail)); // redacted: safe to share in a report
+  }
+}
+function classify(raw, body) {
+  const s = String(raw || '');
+  if (body && body.maintenanceMode) return new CGError('MAINTENANCE', s, body);
+  if (body && body.requiresClaimCode) return new CGError('REFUSED', 'This Telegram account is not linked to a student yet. Use your link code.', body);
+  for (const [re, kind] of RULES) if (re.test(s) || (body && typeof body.code === 'string' && re.test(body.code))) return new CGError(kind, s, body);
+  return new CGError('REFUSED', s, body);
+}
+
+/* ---- one call ---- */
+const RETRIES = 2, RETRY_MS = cfg.retryMs || 1500;
+const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
+let onAuthFail = () => {};
+function create(safeReads) {
+  const isRead = a => (typeof safeReads === 'function' ? safeReads(a) : safeReads.has ? safeReads.has(a) : safeReads.includes(a));
+  /* Resend (twice at most) only when safe: the server said nothing was saved, or the call is a read.
+   * A write that times out is never resent and never reported as failed: it is UNCONFIRMED. */
+  async function call(action, payload = {}) {
+    if (!cfg.url) throw new CGError('NOT_CONFIGURED');
+    const auth = proof();
+    if (!auth) throw new CGError('NO_TELEGRAM');
+    const read = isRead(action);
+    for (let attempt = 0; ; attempt++) {
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : WRITE_MS);
+      let body, unusable = false;
+      try {
+        // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
+        const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action, payload, initData: auth }), signal: ctl.signal });
+        const text = await res.text();
+        try { body = JSON.parse(text); } catch (e) { unusable = true; throw e; }
+      } catch (e) {
+        if (!(unusable && attempt < RETRIES && read)) {
+          if (navigator.onLine === false) throw new CGError('OFFLINE', String(e));
+          if (e && e.name === 'AbortError') throw new CGError(read ? 'TIMEOUT' : 'UNCONFIRMED', action + ' timed out');
+          throw new CGError(unusable ? 'BUSY' : 'OFFLINE', unusable ? 'unusable reply to ' + action : String(e));
+        }
+      } finally { clearTimeout(timer); }
+      const busy = body && body.code === 'SERVER_BUSY' && body.retryable === true;
+      if (!unusable && !(busy && attempt < RETRIES)) {
+        try { return unwrap(body); } catch (e) { if (e.auth) onAuthFail(e); throw e; }
+      }
+      await new Promise(r => setTimeout(r, RETRY_MS * (attempt + 1) * (1 + Math.random())));
+    }
+  }
+  return call;
+}
+/* A refusal can arrive as ok:false, as {ok:true,data:{error}} or as a bare {error}. */
+function unwrap(body) {
+  const refusal = b => b && typeof b === 'object' && !Array.isArray(b) && (b.ok === false || typeof b.error === 'string' && b.error);
+  const fail = b => { throw classify(b.error || b.message || '', b); };
+  if (body === null || typeof body !== 'object') throw new CGError('BUSY', 'non-object reply');
+  if (refusal(body)) fail(body);
+  const data = !Array.isArray(body) && 'data' in body ? body.data : body;
+  if (refusal(data)) fail(data);
+  return data;
+}
+const asError = e => e instanceof CGError ? e : new CGError('UNKNOWN', e && e.message);
+
+/* ---- lifecycle: drop sensitive data after an auth failure or a long time hidden ---- */
+const HIDDEN_MS = 10 * 60 * 1000;
+function lifecycle({ clear, redraw }) {
+  let hiddenAt = 0;
+  onAuthFail = () => { if (desktopOk && !inTelegram()) session.del(DESKTOP_KEY); clear(); };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > HIDDEN_MS) { clear(); redraw(); }
+    hiddenAt = 0;
+  });
+  window.addEventListener('online', () => redraw());
+  window.addEventListener('offline', () => redraw());
+}
+
+/* ---- Telegram integration ---- */
+function telegram({ isRoot, back, retheme }) {
+  if (tg) {
+    try { tg.ready(); tg.expand(); } catch (e) { /* older client */ }
+    /* In Telegram, "system" theme follows Telegram's theme, not the phone's. */
+    const mm = window.matchMedia.bind(window);
+    window.matchMedia = q => /prefers-color-scheme:\s*dark/.test(q)
+      ? Object.assign(Object.create(mm(q)), { matches: tg.colorScheme === 'dark', media: q }) : mm(q);
+    const vp = () => document.documentElement.style.setProperty('--tg-viewport-height', (tg.viewportStableHeight || window.innerHeight) + 'px');
+    try {
+      tg.onEvent('themeChanged', () => retheme());
+      tg.onEvent('viewportChanged', vp);
+      if (tg.BackButton) tg.BackButton.onClick(() => back());
+    } catch (e) { /* older client */ }
+    vp(); retheme();
+  }
+  /* Keyboard: keep the focused field visible above the on-screen keyboard. */
+  document.addEventListener('focusin', e => {
+    const t = e.target;
+    if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) setTimeout(() => { try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (x) { /* ignore */ } }, 300);
+  });
+  return function sync() {
+    if (!tg || !tg.BackButton) return;
+    try { isRoot() ? tg.BackButton.hide() : tg.BackButton.show(); } catch (e) { /* ignore */ }
+  };
+}
+
+/* ---- pending submissions that must survive a reload or a lost connection ---- */
+const pending = {
+  list: key => { try { return JSON.parse(session.get('cg-pending-' + key) || '[]'); } catch (e) { return []; } },
+  put: (key, items) => items.length ? session.set('cg-pending-' + key, JSON.stringify(items)) : session.del('cg-pending-' + key)
+};
+
+return { CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
+  allowDesktop: () => { desktopOk = true; }, desktop: () => desktopOk && !inTelegram() && !!session.get(DESKTOP_KEY) };
+})();
+</script><script>
 /* CG ERP T80: shared runtime for the connected Teacher and OPS builds.
  * Runs after the approved prototype's own script and replaces only its data and actions.
  * Rules: only server data is rendered; nothing is sent before the user confirms; a refused write
@@ -342,44 +518,12 @@ setTheme('system');render();$('dialog').addEventListener('cancel',()=>pendingAct
 const CG = (() => {
 'use strict';
 const cfg = window.CG_CONNECT || {};
-const initData = cfg.initData || (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || '';
 const cache = new Map();
-const RETRIES = 2, RETRY_MS = cfg.retryMs || 1500;
 const safeReads = new Set();
 
-/* Resend (twice at most) only when it is safe: the server said nothing was saved, or the call is a read. */
-async function call(action, payload = {}) {
-  if (!cfg.url) throw new Error('Backend address is not configured.');
-  if (!initData) throw new Error('Open this app from Telegram to verify your identity.');
-  for (let attempt = 0; ; attempt++) {
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 45000);
-    let body, unusable = false;
-    try {
-      const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, payload, initData }), signal: ctl.signal });
-      const text = await res.text();
-      try { body = JSON.parse(text); } catch (e) { unusable = true; throw e; }
-    } catch (e) {
-      if (!(unusable && attempt < RETRIES && safeReads.has(action)))
-        throw new Error(navigator.onLine === false ? 'You are offline.' : 'The server did not give a usable reply.');
-    } finally { clearTimeout(timer); }
-    const busy = body && body.code === 'SERVER_BUSY' && body.retryable === true;
-    if (!unusable && !(busy && attempt < RETRIES)) return unwrap(body);
-    await new Promise(r => setTimeout(r, RETRY_MS * (attempt + 1) * (1 + Math.random())));
-  }
-}
-
-/* A refusal can arrive as ok:false, as {ok:true,data:{error}} or as a bare {error}. */
-function unwrap(body) {
-  const refusal = b => b && typeof b === 'object' && !Array.isArray(b) && (b.ok === false || typeof b.error === 'string' && b.error);
-  /* The refused body travels with the error: duplicate candidates and resume ids live in it. */
-  const fail = b => { throw Object.assign(new Error(String(b.error || b.message || 'The server refused this request.')), { body: b }); };
-  if (body === null || typeof body !== 'object') throw new Error('The server did not give a usable reply.');
-  if (refusal(body)) fail(body);
-  const data = !Array.isArray(body) && 'data' in body ? body.data : body;
-  if (refusal(data)) fail(data);
-  return data;
-}
+/* Network, timeouts, resend rules and typed, display-safe errors live in net.js (shared, CG-19). */
+const call = CGNet.create(safeReads);
+const unwrap = CGNet.unwrap;
 
 /* Returns the cached entry, or null after starting the load. */
 function load(action, payload = {}) {
@@ -387,9 +531,10 @@ function load(action, payload = {}) {
   const key = action + JSON.stringify(payload);
   const hit = cache.get(key);
   if (hit) return hit;
-  const entry = {};
+  const entry = { t0: Date.now() };
   cache.set(key, entry);
-  call(action, payload).then(v => { entry.value = v; }, e => { entry.error = e.message; })
+  setTimeout(() => { if (cache.get(key) === entry && !('value' in entry) && !entry.error) render(false); }, 6500);
+  call(action, payload).then(v => { entry.value = v; }, e => { entry.err = CGNet.asError(e); entry.error = entry.err.message; if (entry.err.auth) cache.set(key, entry); /* data was dropped; only the error stays */ })
     .finally(() => { if (cache.get(key) === entry) render(false); });
   return entry;
 }
@@ -400,12 +545,16 @@ window.cgRefresh = () => { cache.clear(); render(false); };
 function withData(head, wants, draw) {
   const got = wants.map(w => load(w[0], w[1]));
   const bad = got.find(e => e.error);
-  // A server-side gate (BA-06) is a decision, not a fault: no retry button.
-  if (bad && /^(FEATURE_NOT_ACTIVE|PILOT_NOT_ENROLLED)\b/.test(String(bad.error)))
-    return head + card(`<div class="empty"><h2>Not switched on yet</h2><p class="sub">This feature is off. Change it only in the feature control centre (O41).</p></div>`);
-  if (bad) return head + card(`<div class="empty"><h2>Could not load this screen</h2><p class="sub">${esc(bad.error)}</p></div>` +
-    actions(btn('Try again', 'cgRetry()')));
-  if (got.some(e => !('value' in e))) return head + card('<p class="sub" role="status">Loading from the server…</p>');
+  // A server-side gate (BA-06) is a decision, not a fault: no retry button. Each kind has its own words (CG-06/18).
+  if (bad) {
+    const e = bad.err || CGNet.asError(new Error(bad.error));
+    const hint = e.kind === 'FEATURE_OFF' ? 'This feature is off. Change it only in the feature control centre (O41).' : e.message;
+    const h = ['REFUSED', 'UNKNOWN'].includes(e.kind) ? 'Could not load this screen' : e.title;
+    return head + card(`<div class="empty"><h2>${esc(h)}</h2><p class="sub">${esc(hint)}</p>${e.ref ? `<p class="tiny">Reference ${esc(e.ref)}</p>` : ''}</div>` +
+      (e.retry ? actions(btn('Try again', 'cgRetry()')) : ''));
+  }
+  const slow = got.some(e => !('value' in e) && !e.error && Date.now() - e.t0 > 6000);
+  if (got.some(e => !('value' in e))) return head + card(`<p class="sub" role="status">${slow ? 'Still loading. The server is busy; please wait.' : 'Loading from the server…'}</p>`);
   return head + draw(...got.map(e => e.value));
 }
 
@@ -453,7 +602,8 @@ function write(spec) {
       sending = false;
       if (spec.refused && spec.refused(e.body || {})) { render(false); return; }
       render(false);
-      err('Not saved: ' + e.message);
+      const ce = CGNet.asError(e);
+      err((ce.kind === 'UNCONFIRMED' ? '' : 'Not saved: ') + ce.message + (ce.ref ? ' (Reference ' + ce.ref + ')' : ''));
     }
   });
 }
@@ -491,6 +641,16 @@ function install(roleText) {
   document.getElementById('confirm').textContent = 'Confirm';
   /* Only the Teacher design has a toast helper to reset. */
   if (typeof clearTeacherToast === 'function') clearTeacherToast();
+  /* The staff theme choice is kept on this device (the design did not keep it). */
+  const setThemeWas = setTheme;
+  setTheme = function (t) { setThemeWas(t); CGNet.local.set('cg-staff-theme', t); };
+  const kept = CGNet.local.get('cg-staff-theme');
+  if (['light', 'dark', 'system'].includes(kept)) setThemeWas(kept);
+  /* CG-12/13/14/15: Telegram back button, theme and viewport; cache dropped on auth failure or long absence. */
+  const sync = CGNet.telegram({ isRoot: () => ROOT.includes(current), back: () => back(), retheme: () => { setThemeWas(theme); render(false); } });
+  const drawn = render;
+  render = function (top) { drawn(top); sync(); };
+  CGNet.lifecycle({ clear: () => cache.clear(), redraw: () => render(false) });
 }
 
 return { call, load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, install,
@@ -1418,19 +1578,20 @@ views.O44 = () => withData(heading('Guardian verification and consent', 'Guardia
   form(input('gcRoll', 'Roll number') + actions(btn('Look up consent', 'cgLookupConsent()', 'secondary'))) +
   (consentView ? sec(`Consent for ${consentView.rollNo}`) + card(kv('Under 18', consentView.minor ? (consentView.dobRecorded ? 'Yes' : 'Assumed (no date of birth)') : 'No') + kv('Notice version', consentView.noticeVersion || 'None approved')) +
     table(['Purpose', 'Decision', 'By', 'Notice', 'Recorded'], Object.entries(consentView.consents || {}).map(([p, c]) => [p, c.decision, c.subject, c.noticeVersion, str(c.at).slice(0, 16)])) : '') +
-  sec('Record a guardian decision') + form(pick('gcPurpose', 'Purpose', [['GUARDIAN_CONSENT', 'Guardian consent to processing'], ...(o.optionalPurposes || []).map(p => [p, p])]) +
-    pick('gcDecision', 'Decision', [['GRANTED', 'Granted'], ['WITHDRAWN', 'Withdrawn']]) + input('gcName', 'Guardian name') + input('gcRelation', 'Relation to student') +
+  sec('Record a guardian decision') + form(choose('gcPurpose', 'Purpose', [['GUARDIAN_CONSENT', 'Guardian consent to processing'], ...(o.optionalPurposes || []).map(p => [p, p])]) +
+    choose('gcDecision', 'Decision', [['GRANTED', 'Granted'], ['WITHDRAWN', 'Withdrawn']]) + input('gcName', 'Guardian name') + input('gcRelation', 'Relation to student') +
     choose('gcMethod', 'How the guardian was verified', (o.guardianMethods || []).map(m => [m, m.replace(/_/g, ' ').toLowerCase()])) + input('gcRef', 'Verification reference (form number, call log)') +
     `<label class="check"><input type="checkbox" id="gcExplicit"> The guardian made this choice explicitly for this purpose only</label>` + actions(btn('Record decision', 'cgGuardian()'))) +
   note('One purpose per record. Nothing is preselected. Withdrawal takes effect on the next request.'));
 window.cgLookupConsent = () => { if (need([['gcRoll', 'Roll number']])) ask('getStudentConsent', { rollNo: val('gcRoll') }, r => { consentView = r; }); };
 window.cgGuardian = () => {
-  if (!need([['gcRoll', 'Roll number']])) return;
-  if (!document.getElementById('gcExplicit')?.checked) return refuse('Confirm that the guardian chose explicitly.');
-  const decision = val('gcDecision') || 'GRANTED';
-  if (decision === 'GRANTED' && !need([['gcName', 'Guardian name'], ['gcRelation', 'Relation'], ['gcMethod', 'Verification method'], ['gcRef', 'Verification reference']])) return;
-  write({ title: `Record ${decision.toLowerCase()} for ${val('gcPurpose') || 'GUARDIAN_CONSENT'}?`, body: `Student ${val('gcRoll')}. The record cites the approved notice version.`, action: 'recordGuardianConsent', keep: true,
-    payload: { rollNo: val('gcRoll'), purpose: val('gcPurpose') || 'GUARDIAN_CONSENT', decision, explicit: true, guardianName: val('gcName'), guardianRelation: val('gcRelation'), verificationMethod: val('gcMethod'), verificationRef: val('gcRef') },
+  // CG-20: no default purpose or decision. Both are chosen, the guardian is identified and verified for either decision, and the explicit box is sent as-is.
+  if (!need([['gcRoll', 'Roll number'], ['gcPurpose', 'Purpose'], ['gcDecision', 'Decision'], ['gcName', 'Guardian name'], ['gcRelation', 'Relation'], ['gcMethod', 'Verification method'], ['gcRef', 'Verification reference']])) return;
+  const explicit = document.getElementById('gcExplicit')?.checked === true;
+  if (!explicit) return refuse('Confirm that the guardian chose explicitly.');
+  const decision = val('gcDecision'), purpose = val('gcPurpose');
+  write({ title: `Record ${decision.toLowerCase()} for ${purpose}?`, body: `Student ${val('gcRoll')}. The record cites the approved notice version.`, action: 'recordGuardianConsent', keep: true,
+    payload: { rollNo: val('gcRoll'), purpose, decision, explicit, guardianName: val('gcName'), guardianRelation: val('gcRelation'), verificationMethod: val('gcMethod'), verificationRef: val('gcRef') },
     done: r => { consentView = null; return `Recorded ${r.recordId}.`; } });
 };
 
@@ -1462,7 +1623,69 @@ window.cgPilotEnforce = on => {
     action: 'setPilotEnforcement', payload: { enforced: on, authorizationRef: val('peAuth'), reason: val('peReason') }, done: r => `Enforcement ${r.enforced ? 'on' : 'off'}.` });
 };
 
-CG.install(() => 'Owner / Admin workspace');
-render();
+/* ============ CG-04 desktop sign-in ============
+ * Telegram proves identity on the phone. O46 (opened in Telegram) creates a single-use code;
+ * typing it on a computer gives this browser tab a 12-hour desktop session that the server
+ * re-checks on every call. Students and teachers keep using Telegram on the phone. */
+Object.assign(SCREENS, { O46: [GROUP, 'Desktop sign-in', 'Use OPS on a computer', 'createDesktopSignInCode; signOutDesktop; revokeAllDesktopSessions', 'Script Properties (hashed codes, sessions)'] });
+let deskCode = null;
+views.O46 = () => heading('Desktop sign-in', 'Open OPS on a computer without Telegram') +
+  (CGNet.desktop()
+    ? card(kv('This computer', 'Signed in with a desktop session') + kv('Ends', 'After 12 hours, on sign-out, or when admin access is removed')) + actions(btn('Sign out of this computer', 'cgDeskSignOut()'))
+    : card('<p class="sub">On the computer, open the OPS page and choose desktop sign-in. Then create a code here and type it there. A code works once and expires in 5 minutes.</p>' +
+        (deskCode ? kv('Code', `<b style="font-size:22px;letter-spacing:2px">${esc(deskCode.code)}</b>`) + kv('Expires', `in ${Math.round(deskCode.expiresInSeconds / 60)} minutes`) : '')) +
+      actions(btn('Create a sign-in code', 'cgDeskCode()'))) +
+  sec('All computers') + actions(btn('Sign out every computer', 'cgDeskRevokeAll()', 'secondary')) +
+  note('Codes are stored hashed. A desktop session cannot create new codes; that always needs Telegram on your phone.');
+window.cgDeskCode = () => write({ title: 'Create a desktop sign-in code?', body: 'Anyone who types this code in the next 5 minutes gets your admin access on that computer. Do not share it.', action: 'createDesktopSignInCode',
+  payload: {}, done: r => { deskCode = r; return 'Code created. Type it on the computer.'; } });
+window.cgDeskRevokeAll = () => write({ title: 'Sign out every computer?', body: 'Every desktop session ends and unused codes stop working.', action: 'revokeAllDesktopSessions',
+  payload: {}, done: r => { deskCode = null; return `${r.revoked} desktop session(s) signed out.`; } });
+window.cgDeskSignOut = async () => {
+  try { await CG.call('signOutDesktop', {}); } catch (e) { /* the local session is dropped either way */ }
+  CGNet.session.del(CGNet.DESKTOP_KEY); location.replace(location.pathname + '?desktop=1');
+};
+
+function desktopSignIn() {
+  const ink = 'var(--text,#e8eefc)', box = 'display:block;width:100%;box-sizing:border-box;min-height:44px;border-radius:10px;font-size:18px;padding:10px 12px;margin-top:8px';
+  document.body.innerHTML = `<style>#dskRoot p{margin:0 0 12px;line-height:1.45}#dskRoot label{display:block;margin-top:8px}#dskRoot small{display:block;margin-top:12px}</style><main id="dskRoot" role="main" style="max-width:420px;margin:0 auto;padding:max(24px,env(safe-area-inset-top)) 20px 24px;font:16px system-ui,sans-serif;color:${ink}">
+    <h1 style="font-size:22px">Staff desktop sign-in</h1>
+    <p>On your phone, open the Commerce Gyan bot, go to OPS, then <b>Desktop sign-in</b>, and create a code. Type the code here. It works once and expires in 5 minutes.</p>
+    <form id="dskForm" novalidate><label for="dskCode">Sign-in code</label>
+      <input id="dskCode" name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD-EFGH" style="${box};border:1px solid #888;background:#fff;color:#111;letter-spacing:2px;text-transform:uppercase">
+      <button id="dskGo" type="submit" style="${box};border:0;background:#2f6fed;color:#fff">Sign in</button></form>
+    <p id="dskMsg" role="alert" style="min-height:1.5em"></p>
+    <p style="opacity:.75;font-size:14px">Students and teachers: open the app from Telegram on your phone.</p>
+    <small style="opacity:.6">STAGING · synthetic test data only</small></main>`;
+  document.body.style.background = document.body.style.background || '#0b1220';
+  const msg = t => { document.getElementById('dskMsg').textContent = t; };
+  document.getElementById('dskForm').onsubmit = async ev => {
+    ev.preventDefault();
+    const code = document.getElementById('dskCode').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 8) return msg('Type the 8-character code shown on your phone.');
+    const go = document.getElementById('dskGo'); go.disabled = true; msg('Checking the code…');
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const res = await fetch(CGNet.cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'redeemDesktopSignInCode', payload: { code } }), signal: ctl.signal });
+      const body = await res.json();
+      const token = body && body.ok && body.data && body.data.token;
+      if (token) { CGNet.session.set(CGNet.DESKTOP_KEY, token); return location.replace(location.pathname); }
+      const e = String((body && body.error) || '');
+      msg(/DESKTOP_CODE_INVALID/.test(e) ? 'That code is wrong, already used or expired. Create a new code on your phone.'
+        : /TOO_MANY|LOCKED/.test(e) ? 'Too many wrong codes. Wait 10 minutes, then create a new code.'
+        : CGNet.asError(CGNet.classify(e, body)).message);
+    } catch (e) {
+      msg(navigator.onLine === false ? 'You are offline. Check the connection, then try again.' : e && e.name === 'AbortError' ? 'The server is taking too long. Try again in a moment.' : 'Could not reach the server. Try again.');
+    } finally { clearTimeout(timer); go.disabled = false; }
+  };
+  document.getElementById('dskCode').focus();
+}
+
+CGNet.allowDesktop();
+if (!CGNet.proof() && CGNet.cfg.url) desktopSignIn();
+else {
+  CG.install(() => CGNet.desktop() ? 'Owner / Admin workspace · desktop' : 'Owner / Admin workspace');
+  render();
+}
 })();
 </script></body></html>
