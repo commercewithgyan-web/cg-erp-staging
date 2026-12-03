@@ -288,6 +288,9 @@ window.cgRefresh = () => { cache.clear(); render(false); };
 function withData(head, wants, draw) {
   const got = wants.map(w => load(w[0], w[1], w[2]));
   const bad = wants.map(w => cache.get(w[0])).find(e => e && e.error);
+  // A server-side gate (BA-06/BA-07) is a decision, not a fault: no retry button.
+  if (bad && /^(FEATURE_NOT_ACTIVE|PILOT_NOT_ENROLLED)\b/.test(String(bad.error)))
+    return head + empty('Not switched on yet', 'The institute has not switched this part of the app on. Nothing is needed from you.');
   if (bad) return head + empty('Could not load this screen', esc(bad.error), 'cgRetry()') +
     (bad === cache.get('boot') ? buttons(btn('Link student account', "openPage('claimPreview')", 'secondary')) : '');
   if (got.some(g => !g)) return head + card('<p class="sub" role="status">Loading from the server…</p>');

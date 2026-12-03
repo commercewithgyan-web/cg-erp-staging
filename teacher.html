@@ -199,6 +199,9 @@ window.cgRefresh = () => { cache.clear(); render(false); };
 function withData(head, wants, draw) {
   const got = wants.map(w => load(w[0], w[1]));
   const bad = got.find(e => e.error);
+  // A server-side gate (BA-06) is a decision, not a fault: no retry button.
+  if (bad && /^(FEATURE_NOT_ACTIVE|PILOT_NOT_ENROLLED)\b/.test(String(bad.error)))
+    return head + card(`<div class="empty"><h2>Not switched on yet</h2><p class="sub">This feature is off. Change it only in the feature control centre (O41).</p></div>`);
   if (bad) return head + card(`<div class="empty"><h2>Could not load this screen</h2><p class="sub">${esc(bad.error)}</p></div>` +
     actions(btn('Try again', 'cgRetry()')));
   if (got.some(e => !('value' in e))) return head + card('<p class="sub" role="status">Loading from the server…</p>');

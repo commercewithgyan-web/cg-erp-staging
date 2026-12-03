@@ -1,9 +1,1 @@
-{
- "student": "cdf3c9714463bc89",
- "teacher": "f493befb1b91fc31",
- "ops": "3a32f1dca4168852",
- "source_commit": "1d5fcc5",
- "backend": "disposable @34",
- "env": "STAGING",
- "index": "3cfc9630a8b5355c"
-}
+{"student": "bce62b3c5b66c57e", "teacher": "77abb0538880afb9", "ops": "3ce18fcf7b1ec04b", "source_commit": "3479a8c", "backend": "disposable @34", "env": "STAGING", "index": "3cfc9630a8b5355c"}
