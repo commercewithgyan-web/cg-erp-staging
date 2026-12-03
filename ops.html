@@ -1129,6 +1129,7 @@ window.cgRecord = () => {
 views.O23 = () => withData(heading('System settings', 'Owner and admin only'), [['getAppConfig', {}]], c =>
   `<div class="deskgrid"><div>${list(row('settings', 'Versioned policies', 'Status, conflicts, approval', "openPage('O24')"), row('chat', 'Message templates', 'Drafts and activation', "openPage('O25')"), row('users', 'Roles and feature gates', 'Server enforced', "openPage('O26')"))}</div><div>` +
   list(row('alert', 'Monitoring and audit', 'Health and audit log', "openPage('O27')"), row('file', 'Backup and restore', 'Create a copy; restore disabled', "openPage('O28')"), row('book', 'Academic and operational settings', 'Per-setting editor', "openPage('O37')")) + '</div></div>' +
+  sec('Governance') + `<div class="deskgrid"><div>${list(row('settings', 'Feature control centre', 'Phases, activation, emergency disable', "openPage('O41')"), row('wallet', 'Financial reconciliation and disputes', 'Cases that block finance actions', "openPage('O42')"), row('file', 'Privacy requests and retention', 'Data rights, legal holds, dry run', "openPage('O43')"))}</div><div>${list(row('users', 'Guardian verification and consent', 'Staff-recorded guardian decisions', "openPage('O44')"), row('calendar', 'Controlled pilot', 'Roster and enforcement', "openPage('O45')"))}</div></div>` +
   sec('Application settings') + table(['Key', 'Value'], Object.entries(c.config || {}).map(([k, v]) => [k, /token|secret|key|password/i.test(k) ? 'Hidden' : v])));
 
 views.O24 = () => withData(heading('Versioned policies', 'Effective date and reason are required. Old versions never change.'), [['getConfigStatus', {}], ['getConfigConflicts', {}]], (s, conflicts) =>
@@ -1289,7 +1290,7 @@ window.cgSeed = () => write({ title: 'Create the standard drafts?', body: 'Adds 
 views.O26 = () => withData(heading('Roles and feature gates', 'The server enforces permissions on every request'), [['getCapabilities', {}]], c =>
   card(kv('This session', c.isAdmin ? 'Owner / admin' : 'Staff') + kv('Pilot mode', c.pilotMode ? 'On' : 'Off') + kv('Maintenance', c.maintenanceMode ? 'On' : 'Off') + kv('Coin awards', c.coinAwardsEnabled ? 'Enabled' : 'Disabled')) +
   sec('Enabled features') + card((c.enabledFeatures || []).map(f => pill(f)).join(' ') || '<p class="sub">None reported.</p>') +
-  sec('Gated features') + card((c.gatedFeatures || []).map(f => pill(f, 'warn')).join(' ') || '<p class="sub">None reported.</p>') + note('Gates cannot be changed from this screen.'));
+  sec('Gated features') + card((c.gatedFeatures || []).map(f => pill(f, 'warn')).join(' ') || '<p class="sub">None reported.</p>') + note('Gates are changed only in the feature control centre, with acceptance and authorization references.') + actions(btn('Open feature control centre', "openPage('O41')", 'secondary')));
 
 views.O27 = () => withData(heading('Monitoring and audit', 'Live server health and audit log'), [['getSystemHealth', {}], ['getAuditLog', { limit: 50 }]], (h, a) => {
   const logs = a.logs || [], cols = logs.length ? Object.keys(logs[0]).slice(0, 5) : [];
@@ -1301,6 +1302,162 @@ views.O28 = () => heading('Backup and restore', 'Creating a copy is allowed. Res
   form(pick('bkMode', 'Backup type', [['DAILY', 'Daily'], ['FULL', 'Full']]) + actions(btn('Create backup copy', 'cgBackup()'), gated('Restore (gated)'))) +
   note('Restore needs owner authorization and a rehearsed rollback. No overwrite is possible from this screen.');
 window.cgBackup = () => write({ title: 'Create a backup copy?', body: 'Copies the configured workbooks. Existing data is not changed.', action: 'createBackupArchive', payload: { mode: val('bkMode') || 'DAILY' }, done: r => 'Backup created.' + (r && r.folderName ? ' ' + r.folderName : '') });
+
+
+/* ============ Governance (BA-03, BA-05, BA-06, BA-07) ============
+ * Every screen reads the server; every change goes through a confirmed server write that the
+ * server validates and audit-logs. Admin-only on the server: a non-admin sees the refusal. */
+const GROUP = SCREENS.O23[0];
+Object.assign(SCREENS, {
+  O41: [GROUP, 'Feature control centre', 'Phase acceptance, activation and emergency disable', 'getFeatureMatrix; changeFeatureGate', 'FEATURE_ACTIVATIONS'],
+  O42: [GROUP, 'Financial reconciliation and disputes', 'Open cases block finance actions for that student', 'listReconCases; openReconCase; resolveReconCase', 'FIN_RECON_CASES'],
+  O43: [GROUP, 'Privacy requests and retention', 'Data rights, legal holds and retention dry run', 'listDataRequests; resolveDataRequest; placeLegalHold; retentionDryRun', 'DATA_REQUESTS; LEGAL_HOLDS'],
+  O44: [GROUP, 'Guardian verification and consent', 'Staff-recorded guardian decisions', 'getStudentConsent; recordGuardianConsent', 'CONSENT_RECORDS'],
+  O45: [GROUP, 'Controlled pilot', 'Pilot roster and enforcement', 'getGovernanceOverview; saveConfigDraft; approveConfigVersion; setPilotEnforcement', 'CONFIG_VERSIONS: pilot.roster']
+});
+const OVERVIEW = ['getGovernanceOverview', {}];
+const onOff = on => on ? pill('On', 'ok') : pill('Off', 'warn');
+let matrixRows = [];
+
+views.O41 = () => withData(heading('Feature control centre', 'Restricted features stay off until their phase is accepted and an authorization is recorded'), [['getFeatureMatrix', {}]], m => {
+  matrixRows = m.features || [];
+  const phases = m.phasesAccepted || [];
+  return card(kv('Phases accepted', phases.length ? phases.join(', ') : 'None') + kv('Features on', matrixRows.filter(f => f.on).length + ' of ' + matrixRows.length)) +
+    sec('Features') + table(['Feature', 'Phase', 'State', 'Restricted', 'Needs', 'Consent', 'Last change'], matrixRows.map(f =>
+      [f.id, f.phase, f.on ? 'ON' : 'OFF', f.restricted ? 'Yes' : 'No', (f.requires || []).join(', ') || '—', f.consent || '—', f.lastAction ? `${f.lastAction} · ${str(f.lastAt).slice(0, 16)}` : 'Default'])) +
+    sec('Change a feature') + form(choose('gfFeature', 'Feature', matrixRows.map(f => [f.id, `${f.id} · ${f.on ? 'ON' : 'OFF'}`])) +
+      pick('gfAction', 'Change', [['ACTIVATE', 'Activate'], ['DISABLE', 'Disable'], ['EMERGENCY_DISABLE', 'Emergency disable']]) +
+      input('gfAcceptance', 'Acceptance reference (needed to activate)') + input('gfAuth', 'Authorization reference (needed to activate)') + text('gfReason', 'Reason') +
+      actions(btn('Apply change', 'cgGate()'), btn('Emergency disable now', 'cgEmergency()', 'secondary'))) +
+    note('Disabling a feature also disables every feature that needs it. Activation needs every earlier phase accepted and every required feature on.') +
+    sec('Accept a phase') + form(pick('gpPhase', 'Phase', [['1', 'Phase 1'], ['2', 'Phase 2'], ['3', 'Phase 3'], ['4', 'Phase 4']]) + input('gpAcceptance', 'Acceptance reference') + text('gpReason', 'Reason') + actions(btn('Record phase acceptance', 'cgPhase()', 'secondary')));
+});
+const gateDone = r => `${r.featureId} is now ${r.on ? 'ON' : 'OFF'}.` + ((r.cascaded || []).length ? ' Also turned off: ' + r.cascaded.join(', ') + '.' : '');
+window.cgGate = () => {
+  if (!need([['gfFeature', 'Feature'], ['gfReason', 'Reason']])) return;
+  const action = val('gfAction') || 'ACTIVATE';
+  if (action === 'ACTIVATE' && !need([['gfAcceptance', 'Acceptance reference'], ['gfAuth', 'Authorization reference']])) return;
+  write({ title: `${action.replace('_', ' ').toLowerCase()} ${val('gfFeature')}?`, body: 'The server checks phase, dependencies and references, and records who changed it.', action: 'changeFeatureGate',
+    payload: { action, featureId: val('gfFeature'), acceptanceRef: val('gfAcceptance'), authorizationRef: val('gfAuth'), reason: val('gfReason') }, done: gateDone });
+};
+window.cgEmergency = () => {
+  if (!need([['gfFeature', 'Feature'], ['gfReason', 'Reason']])) return;
+  write({ title: `Emergency disable ${val('gfFeature')}?`, body: 'Takes effect within a minute on every request. Dependent features turn off too.', action: 'changeFeatureGate',
+    payload: { action: 'EMERGENCY_DISABLE', featureId: val('gfFeature'), reason: val('gfReason') }, done: gateDone });
+};
+window.cgPhase = () => {
+  if (!need([['gpAcceptance', 'Acceptance reference'], ['gpReason', 'Reason']])) return;
+  write({ title: `Accept phase ${val('gpPhase') || '1'}?`, body: 'Acceptance does not switch any feature on.', action: 'changeFeatureGate',
+    payload: { action: 'ACCEPT_PHASE', phase: Number(val('gpPhase') || 1), acceptanceRef: val('gpAcceptance'), reason: val('gpReason') }, done: r => `Phase ${r.phase} accepted.` });
+};
+
+let reconCases = [];
+views.O42 = () => withData(heading('Financial reconciliation and disputes', 'While a case is open, reminders, payouts and statements are blocked for that student'), [['listReconCases', {}], OVERVIEW], (r, o) => {
+  reconCases = r.cases || [];
+  const open = reconCases.filter(c => str(c.Status) === 'OPEN');
+  return card(kv('Open cases', open.length) + kv('Resolved cases', reconCases.length - open.length)) +
+    sec('Cases') + table(['Case', 'Roll', 'Legacy roll', 'Issue', 'Amount', 'Status', 'Evidence'], reconCases.map(c =>
+      [c.Case_ID, c.Roll_No, c.Legacy_Roll || '—', c.Issue, money(Number(c.Amount_Paise) / 100), c.Status, c.Evidence_Type ? `${c.Evidence_Type} · ${c.Evidence_Ref}` : '—'])) +
+    sec('Open a case') + form(input('rcRoll', 'Roll number') + input('rcLegacy', 'Legacy roll (if different)') + input('rcLedger', 'Ledger reference') + input('rcSchedule', 'Fee schedule reference') +
+      text('rcIssue', 'What disagrees') + input('rcAmount', 'Disputed amount (₹)', 'text', 'inputmode="decimal"') + input('rcMap', 'Mapping version (if a legacy roll is used)') + actions(btn('Open case', 'cgOpenCase()'))) +
+    sec('Resolve a case') + (open.length ? form(choose('rsCase', 'Open case', open.map(c => [c.Case_ID, `${c.Case_ID} · ${c.Roll_No}`])) +
+      choose('rsType', 'Evidence type', (o.evidenceTypes || []).map(t => [t, t])) + input('rsRef', 'Evidence reference (receipt, UPI or bank reference)') + text('rsResolution', 'Resolution') +
+      actions(btn('Resolve with evidence', 'cgResolveCase()'))) : empty('No open cases.')) +
+    note('Resolving needs a real evidence reference. No ledger entry or adjustment is posted from this screen.');
+});
+window.cgOpenCase = () => {
+  if (!need([['rcRoll', 'Roll number'], ['rcIssue', 'What disagrees'], ['rcAmount', 'Disputed amount']])) return;
+  const amt = rupees('rcAmount');
+  if (isNaN(amt)) return refuse('Enter the amount in rupees, for example 200 or 200.50.');
+  write({ title: `Open a reconciliation case for ${val('rcRoll')}?`, body: 'Finance actions for this student are blocked until the case is resolved with evidence.', action: 'openReconCase',
+    payload: { roll: val('rcRoll'), legacyRoll: val('rcLegacy'), ledgerRef: val('rcLedger'), scheduleRef: val('rcSchedule'), issue: val('rcIssue'), amountPaise: Math.round(amt * 100), mappingVersion: val('rcMap') }, done: r => `Case ${r.caseId} opened.` });
+};
+window.cgResolveCase = () => {
+  if (!need([['rsCase', 'Open case'], ['rsType', 'Evidence type'], ['rsRef', 'Evidence reference'], ['rsResolution', 'Resolution']])) return;
+  write({ title: `Resolve ${val('rsCase')}?`, body: `Evidence ${val('rsType')} ${val('rsRef')}. The block on this student lifts.`, action: 'resolveReconCase',
+    payload: { caseId: val('rsCase'), evidenceType: val('rsType'), evidenceRef: val('rsRef'), resolution: val('rsResolution') }, done: r => `${r.caseId} resolved.` });
+};
+
+let dryPlan = null;
+views.O43 = () => withData(heading('Privacy requests and retention', 'Student data rights, legal holds and a retention dry run'), [['listDataRequests', {}], OVERVIEW], (d, o) => {
+  const reqs = d.requests || [], open = reqs.filter(r => str(r.Status) === 'OPEN'), pol = o.retention && o.retention.value;
+  return card(kv('Open requests', open.length) + kv('Approved notice', o.notice ? `${o.notice.value.version}${o.notice.value.legalVerified ? '' : ' · legal check pending'}` : 'None approved') + kv('Retention enforcement', o.retentionEnforcementOn ? 'On' : 'Off')) +
+    sec('Data requests') + table(['Request', 'Roll', 'Type', 'Details', 'Status', 'Opened', 'Resolution'], reqs.map(r => [r.Request_ID, r.Roll_No, r.Type, r.Details || '—', r.Status, str(r.Opened_At).slice(0, 16), r.Resolution || '—'])) +
+    (open.length ? form(choose('drReq', 'Open request', open.map(r => [r.Request_ID, `${r.Request_ID} · ${r.Type} · ${r.Roll_No}`])) + pick('drStatus', 'Outcome', [['COMPLETED', 'Completed'], ['REJECTED', 'Rejected']]) +
+      text('drResolution', 'What was done (shown in the record)') + actions(btn('Close request', 'cgCloseRequest()'))) : '') +
+    sec('Legal holds') + table(['Hold', 'Scope', 'Target', 'Reason', 'Placed'], (o.holds || []).filter(h => !str(h.Released_At)).map(h => [h.Hold_ID, h.Scope, h.Target, h.Reason, str(h.Placed_At).slice(0, 16)])) +
+    form(pick('lhScope', 'Scope', [['ROLL', 'Whole student'], ['RECORD', 'One record']]) + input('lhTarget', 'Roll number or record ID') + text('lhReason', 'Reason') + actions(btn('Place legal hold', 'cgHold()', 'secondary'))) +
+    sec('Retention policy') + (pol ? table(['Category', 'Days'], Object.entries(pol)) : notice('No retention policy is approved. The dry run refuses until one is approved in versioned policies.')) +
+    form(choose('rtCat', 'Category', (o.retentionCategories || []).map(c => [c, c])) + input('rtId', 'Record ID') + input('rtRoll', 'Roll number') + input('rtAnchor', 'Anchor date', 'date') +
+      actions(btn('Run dry run', 'cgDryRun()', 'secondary'), gated('Delete eligible records (disabled)'))) +
+    (dryPlan ? card(kv('Checked on', dryPlan.onDate) + kv('Eligible', dryPlan.plan.eligible.map(x => `${x.id} (due ${x.dueOn})`).join(', ') || 'None') + kv('Held', dryPlan.plan.held.map(x => `${x.id} · ${x.holdId}`).join(', ') || 'None') + kv('Keep', dryPlan.plan.keep.join(', ') || 'None') + kv('Statutory', dryPlan.plan.statutory.join(', ') || 'None')) : '') +
+    note('Destructive retention is disabled pending compliance acceptance. The dry run lists what the policy would remove and deletes nothing.');
+});
+window.cgCloseRequest = () => {
+  if (!need([['drReq', 'Open request'], ['drResolution', 'What was done']])) return;
+  write({ title: `Close ${val('drReq')} as ${(val('drStatus') || 'COMPLETED').toLowerCase()}?`, body: 'The student sees the new status. No data is deleted by this step.', action: 'resolveDataRequest',
+    payload: { requestId: val('drReq'), status: val('drStatus') || 'COMPLETED', resolution: val('drResolution') }, done: r => `${r.requestId} ${r.status.toLowerCase()}.` });
+};
+window.cgHold = () => {
+  if (!need([['lhTarget', 'Roll number or record ID'], ['lhReason', 'Reason']])) return;
+  write({ title: `Place a legal hold on ${val('lhTarget')}?`, body: 'Held records are excluded from every retention plan.', action: 'placeLegalHold',
+    payload: { scope: val('lhScope') || 'ROLL', target: val('lhTarget'), reason: val('lhReason') }, done: r => `Hold ${r.holdId} placed.` });
+};
+window.cgDryRun = () => {
+  if (!need([['rtCat', 'Category'], ['rtId', 'Record ID'], ['rtAnchor', 'Anchor date']])) return;
+  ask('retentionDryRun', { items: [{ category: val('rtCat'), id: val('rtId'), roll: val('rtRoll'), anchorDate: val('rtAnchor') }] }, r => { dryPlan = r; });
+};
+
+let consentView = null;
+views.O44 = () => withData(heading('Guardian verification and consent', 'Guardian decisions are recorded by staff after verifying the guardian'), [OVERVIEW], o =>
+  (o.consentCaptureOn ? '' : notice('Consent recording is off (privacy.consent_capture). The server refuses every consent until it is activated in the feature control centre.')) +
+  (o.notice ? '' : notice('No privacy notice version is approved. Consent cannot be recorded until one is approved.')) +
+  form(input('gcRoll', 'Roll number') + actions(btn('Look up consent', 'cgLookupConsent()', 'secondary'))) +
+  (consentView ? sec(`Consent for ${consentView.rollNo}`) + card(kv('Under 18', consentView.minor ? (consentView.dobRecorded ? 'Yes' : 'Assumed (no date of birth)') : 'No') + kv('Notice version', consentView.noticeVersion || 'None approved')) +
+    table(['Purpose', 'Decision', 'By', 'Notice', 'Recorded'], Object.entries(consentView.consents || {}).map(([p, c]) => [p, c.decision, c.subject, c.noticeVersion, str(c.at).slice(0, 16)])) : '') +
+  sec('Record a guardian decision') + form(pick('gcPurpose', 'Purpose', [['GUARDIAN_CONSENT', 'Guardian consent to processing'], ...(o.optionalPurposes || []).map(p => [p, p])]) +
+    pick('gcDecision', 'Decision', [['GRANTED', 'Granted'], ['WITHDRAWN', 'Withdrawn']]) + input('gcName', 'Guardian name') + input('gcRelation', 'Relation to student') +
+    choose('gcMethod', 'How the guardian was verified', (o.guardianMethods || []).map(m => [m, m.replace(/_/g, ' ').toLowerCase()])) + input('gcRef', 'Verification reference (form number, call log)') +
+    `<label class="check"><input type="checkbox" id="gcExplicit"> The guardian made this choice explicitly for this purpose only</label>` + actions(btn('Record decision', 'cgGuardian()'))) +
+  note('One purpose per record. Nothing is preselected. Withdrawal takes effect on the next request.'));
+window.cgLookupConsent = () => { if (need([['gcRoll', 'Roll number']])) ask('getStudentConsent', { rollNo: val('gcRoll') }, r => { consentView = r; }); };
+window.cgGuardian = () => {
+  if (!need([['gcRoll', 'Roll number']])) return;
+  if (!document.getElementById('gcExplicit')?.checked) return refuse('Confirm that the guardian chose explicitly.');
+  const decision = val('gcDecision') || 'GRANTED';
+  if (decision === 'GRANTED' && !need([['gcName', 'Guardian name'], ['gcRelation', 'Relation'], ['gcMethod', 'Verification method'], ['gcRef', 'Verification reference']])) return;
+  write({ title: `Record ${decision.toLowerCase()} for ${val('gcPurpose') || 'GUARDIAN_CONSENT'}?`, body: `Student ${val('gcRoll')}. The record cites the approved notice version.`, action: 'recordGuardianConsent', keep: true,
+    payload: { rollNo: val('gcRoll'), purpose: val('gcPurpose') || 'GUARDIAN_CONSENT', decision, explicit: true, guardianName: val('gcName'), guardianRelation: val('gcRelation'), verificationMethod: val('gcMethod'), verificationRef: val('gcRef') },
+    done: r => { consentView = null; return `Recorded ${r.recordId}.`; } });
+};
+
+let pilotDrafts = [];
+views.O45 = () => withData(heading('Controlled pilot', 'Up to 10 students; only they can use student features while enforcement is on'), [OVERVIEW, versions('pilot.roster')], (o, v) => {
+  const p = o.pilot || {}, rolls = p.roster ? p.roster.value.rolls : null;
+  pilotDrafts = (v.versions || []).filter(x => x.status === 'DRAFT');
+  return card(kv('Enforcement', p.enforced ? 'On' : 'Off') + kv('Roster in force', rolls ? `${rolls.length} student(s)` : 'None approved') + kv('Always open', (p.openActions || []).join(', '))) +
+    (p.enforced && !rolls ? notice('Enforcement is on with no approved roster: every student is refused (fail closed).') : '') +
+    sec('Roster') + (rolls ? card(rolls.map(r => pill(r)).join(' ') || '<p class="sub">Empty roster.</p>') : empty('No pilot roster approved.')) +
+    sec('Versions') + table(['Version', 'Status', 'Effective', 'Rolls', 'Reason'], (v.versions || []).map(x => [x.versionNo, x.status, x.effectiveFrom, (() => { try { return JSON.parse(x.valueJson).rolls.join(', '); } catch (e) { return x.valueJson; } })(), x.reason])) +
+    (pilotDrafts.length ? list(...pilotDrafts.map((d, i) => row('check', `Approve version ${d.versionNo}`, `Effective ${d.effectiveFrom}`, `cgPilotApprove(${i})`))) : '') +
+    sec('Propose a roster') + form(text('plRolls', 'Roll numbers (comma or new line, at most 10)') + input('plDate', 'Effective date', 'date', '', todayIST()) + text('plReason', 'Reason') + actions(btn('Save roster draft', 'cgPilotDraft()', 'secondary'))) +
+    sec('Enforcement') + form(input('peAuth', 'Authorization reference') + text('peReason', 'Reason') +
+      actions(btn(p.enforced ? 'Turn enforcement off' : 'Turn enforcement on', `cgPilotEnforce(${!p.enforced})`))) +
+    note('A draft changes nothing until approved. Enforcement applies to students only; staff are never refused by the pilot.');
+});
+window.cgPilotDraft = () => {
+  if (!need([['plRolls', 'Roll numbers'], ['plDate', 'Effective date'], ['plReason', 'Reason']])) return;
+  const rolls = [...new Set(lines(val('plRolls')))];
+  if (rolls.length > 10) return refuse('A pilot roster has at most 10 students.');
+  write({ title: `Save a pilot roster draft of ${rolls.length}?`, body: rolls.join(', ') + `. Effective ${val('plDate')} once approved.`, action: 'saveConfigDraft',
+    payload: { key: 'pilot.roster', value: { rolls }, effectiveFrom: val('plDate'), reason: val('plReason') }, done: r => `Draft version ${r.versionNo} saved.` });
+};
+window.cgPilotApprove = i => { const d = pilotDrafts[i]; if (d) write({ title: `Approve pilot roster version ${d.versionNo}?`, body: `Effective ${d.effectiveFrom} · ${d.valueJson}`, action: 'approveConfigVersion', payload: { versionId: d.versionId }, done: () => 'Roster version approved.' }); };
+window.cgPilotEnforce = on => {
+  if (!need([['peAuth', 'Authorization reference'], ['peReason', 'Reason']])) return;
+  write({ title: on ? 'Turn pilot enforcement on?' : 'Turn pilot enforcement off?', body: on ? 'Students outside the approved roster are refused on their next request.' : 'Every student regains access on the next request.',
+    action: 'setPilotEnforcement', payload: { enforced: on, authorizationRef: val('peAuth'), reason: val('peReason') }, done: r => `Enforcement ${r.enforced ? 'on' : 'off'}.` });
+};
 
 CG.install(() => 'Owner / Admin workspace');
 render();

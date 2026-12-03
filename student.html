@@ -232,7 +232,7 @@ const protoPages = Object.assign({}, pages);
 /* Reads that write nothing. getDailyQuestion is not here: it issues questions to the student. */
 const SAFE_READS = ['getStudentMiniAppBootstrap', 'getNotices', 'getStudentFeeLedger', 'getStudentRecoveryStatus', 'getMyFeeStatement',
   'getReferralStatus', 'getResourceCatalogue', 'getMissedClasses', 'getSyllabusTree', 'getCapabilities', 'getMyAttendance', 'getMyAssessments',
-  'getMyAttempts', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getProgress', 'getHomeDashboard', 'getMyDoubts'];
+  'getMyAttempts', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getProgress', 'getHomeDashboard', 'getMyDoubts', 'getMyPrivacy'];
 const RETRIES = 2, RETRY_MS = cfg.retryMs || 1500;
 
 /* Under load Apps Script answers with a busy reply or a non-JSON error page. Resend (twice at most) only
@@ -412,6 +412,16 @@ async function submit(confirmed) {
 }
 
 const DOUBTS = ['doubts', 'getMyDoubts'];
+const PRIVACY = ['myPrivacy', 'getMyPrivacy'];
+const PURPOSE = { AI_DOUBT: 'AI doubt answers', AI_EVALUATION: 'AI answer checking', PROMOTIONAL: 'Offers and promotions', ALUMNI_COMMS: 'Alumni messages' };
+const PURPOSE_TEXT = { AI_DOUBT: 'Lets an AI service read your typed doubts to suggest an answer. The feature itself is currently disabled.',
+  AI_EVALUATION: 'Lets an AI service check your written answers. The feature itself is currently disabled.',
+  PROMOTIONAL: 'Lets the institute send you course offers and promotions.', ALUMNI_COMMS: 'Lets the institute contact you after your course ends.' };
+const consentLabel = c => !c ? 'Not chosen' : c.decision === 'GRANTED' ? `Allowed${c.subject === 'GUARDIAN' ? ' by guardian' : ''}` : c.decision === 'WITHDRAWN' ? 'Withdrawn' : txt(c.decision);
+const RIGHTS = [['ACCESS', 'Get a copy of my data', 'What the institute holds about you', 'The office checks your identity before sharing anything.'],
+  ['CORRECTION', 'Correct my data', 'Fix a wrong detail', 'Say which detail is wrong and what it should be.'],
+  ['DELETION', 'Delete my data', 'Erase what is no longer needed', 'Fee, consent and security records must be kept by law; the office explains anything kept.'],
+  ['CONSENT_QUERY', 'Question about consent', 'Ask how a permission is used', 'Ask anything about how your data or permissions are used.']];
 const SUBJECTS = ['Accountancy', 'Business Studies', 'Economics'];
 const doubtState = d => d.teacherReply ? 'Replied' : d.status === 'EscalatedToTeacher' ? 'Waiting for teacher' : txt(d.status);
 const markFor = (e, p) => (e.records || []).find(r => r.testId && r.testId === p.packageId);
@@ -698,8 +708,35 @@ Object.assign(wired, {
     return `<label class="label" for="q">Search library</label><input id="q" class="search" type="search" value="${esc(found)}" oninput="cgSearch()" placeholder="Topic or subject"><div id="results"></div>`;
   })),
   accountSettings: () => title('PROFILE', 'Help & settings') + list(nav('chat', 'Support centre', 'Questions and corrections', 'support'), nav('settings', 'Appearance & accessibility', 'Saved on this device', 'appearance'), nav('shield', 'Privacy & account safety', 'Account facts', 'privacy')),
-  privacy: screen(title('ACCOUNT SAFETY', 'Privacy & security'), [read('capabilities', 'getCapabilities')], c => card(kv('Identity binding', 'Resolved by the server') +
-    kv('Board and class', 'From your enrollment record') + kv('Features not enabled', txt((c.gatedFeatures || []).join(', ')))) + buttons(btn('Request account assistance', "openPage('newTicket')"))),
+  privacy: screen(title('ACCOUNT SAFETY', 'Privacy & security'), [read('capabilities', 'getCapabilities'), PRIVACY], (c, pv) => card(kv('Identity binding', 'Resolved by the server') +
+    kv('Board and class', 'From your enrollment record') + kv('Features not enabled', txt((c.gatedFeatures || []).join(', ')))) +
+    sec('Privacy notice') + card(kv('Approved notice version', pv.noticeVersion ? esc(pv.noticeVersion) : 'Not yet approved') + kv('Consent recording', pv.captureOpen ? 'Open' : 'Not open yet')) +
+    (pv.minor ? '<div class="notice">You are under 18 (or your date of birth is not recorded). Optional permissions need your parent or guardian, verified by the office.</div>' : '') +
+    sec('Optional permissions') + note('Each choice is separate. Nothing is preselected. You can withdraw at any time.') +
+    list(...(pv.optionalPurposes || []).map((p, i) => nav('shield', PURPOSE[p] || esc(p), consentLabel((pv.consents || {})[p]), 'consentChoice', i))) +
+    sec('Your data rights') + list(...RIGHTS.map((r, i) => nav('file', r[1], r[2], 'dataRight', i))) +
+    sec('Your requests') + ((pv.requests || []).length ? list(...pv.requests.map(r => row('file', `${txt(r.type)} · ${txt(r.status)}`, txt(r.requestId), ''))) : none('No requests yet', 'Requests you send appear here with their status.')) +
+    buttons(btn('Request account assistance', "openPage('newTicket')", 'secondary'))),
+  consentChoice: one('PERMISSION', 'Permission', PRIVACY, pv => { const p = at(pv.optionalPurposes); return p ? { p, pv } : null; }, ({ p, pv }) => {
+    const cur = (pv.consents || {})[p], cs = consent;
+    return title('PERMISSION', PURPOSE[p] || esc(p), consentLabel(cur)) + card(`<p>${PURPOSE_TEXT[p] || ''}</p>` + kv('Current', consentLabel(cur)) + (cur ? kv('Recorded', when(cur.at)) + kv('Notice version', txt(cur.noticeVersion)) : '')) +
+      (!pv.captureOpen ? '<div class="notice">Consent recording is not open yet. No choice can be saved until the institute activates it.</div>' : '') +
+      (pv.minor ? note('Under 18: allowing needs your guardian, recorded by the office. You can still withdraw yourself.') : '') +
+      (cs.done && cs.purpose === p ? card(`<h2 role="status">Saved</h2>${kv('Reference', esc(cs.done))}`) : '') +
+      (cs.error && cs.purpose === p ? `<p class="note" role="alert">Not saved: ${esc(cs.error)}</p>` : '') +
+      buttons(btn(cs.sending ? 'Saving…' : 'Allow', `cgConsent('${esc(p)}','GRANTED')`, 'primary', cs.sending || !pv.captureOpen),
+        btn('Withdraw / do not allow', `cgConsent('${esc(p)}','WITHDRAWN')`, 'secondary', cs.sending || !pv.captureOpen));
+  }),
+  dataRight: () => {
+    const r = RIGHTS[Number(arg)];
+    if (!/^\d+$/.test(arg) || !r) return missing('DATA REQUEST', 'Request unavailable');
+    const d = dataReq;
+    return title('DATA REQUEST', r[1], r[2]) + (d.id && d.type === r[0]
+      ? card(`<h2 role="status">Request received</h2>${kv('Reference', esc(d.id))}<p class="sub">${d.duplicate ? 'A request of this type was already open; no duplicate was created.' : 'Saved by the server. The office will reply.'}</p>`) + buttons(btn('Privacy & security', "openPage('privacy')", 'secondary'))
+      : card(`<label for="cg-right">Details (optional)</label><textarea id="cg-right" rows="5" maxlength="1000" oninput="cgRightDraft(this.value)">${esc(d.draft)}</textarea>` +
+        note(r[3]) + (d.error ? `<p class="note" role="alert">Not confirmed: ${esc(d.error)} Your text is kept.</p>` : '') +
+        buttons(btn(d.sending ? 'Sending…' : 'Send request', `cgRightSend('${r[0]}')`, 'primary', d.sending))));
+  },
   support: screen(title('SUPPORT', 'Support') + list(nav('chat', 'Academic doubts', 'Ask a teacher', 'doubtHub'), nav('chat', 'Report a problem', 'Sent to the institute', 'newTicket')), [TICKETS], r => sec('Your reports') + ((r.tickets || []).length
     ? list(...r.tickets.map((t, i) => nav('chat', txt(t.id), `${when(t.reportedAt)} · ${txt(t.status)}`, 'ticket', i))) : none('No reports yet', 'Your reports appear here.'))),
   ticket: one('REQUEST DETAIL', 'Report', TICKETS, r => at(r.tickets), t => title('REQUEST DETAIL', txt(t.category), txt(t.id)) +
@@ -765,6 +802,31 @@ Object.assign(wired, {
     return title('LINKED ENTRY', txt(x.Type), txt(x.Entry_ID)) + entryCard(x) + (o >= 0 ? list(nav('file', 'Linked original', txt(x.Ref_Entry), 'receipt', o)) : note('No linked original is in your ledger.'));
   })
 });
+
+/* Privacy (BA-05): one purpose per call, explicit decision, only the server's record id counts as saved. */
+const consent = { purpose: '', sending: false, done: '', error: '' };
+window.cgConsent = async (purpose, decision) => {
+  if (consent.sending) return;
+  Object.assign(consent, { purpose, sending: true, done: '', error: '' }); render(false);
+  try {
+    const r = await call('setMyConsent', { purpose, decision, explicit: true });
+    if (!r.recordId) throw new Error('The server did not confirm a record.');
+    consent.done = String(r.recordId); cache.delete('myPrivacy');
+  } catch (e) { consent.error = e.message; }
+  consent.sending = false; render(false);
+};
+const dataReq = { type: '', draft: '', sending: false, id: '', duplicate: false, error: '' };
+window.cgRightDraft = v => { dataReq.draft = v; };
+window.cgRightSend = async type => {
+  if (dataReq.sending) return;
+  Object.assign(dataReq, { type, sending: true, error: '', id: '' }); render(false);
+  try {
+    const r = await call('requestDataRight', { type, details: dataReq.draft.trim() });
+    if (!r.requestId) throw new Error('No reference number came back.');
+    Object.assign(dataReq, { id: String(r.requestId), duplicate: !!r.duplicate, draft: '' }); cache.delete('myPrivacy');
+  } catch (e) { dataReq.error = e.message; }
+  dataReq.sending = false; render(false);
+};
 
 /* Typed doubts go to a teacher. Only the server's escalation reference counts as sent. */
 const doubt = { subject: SUBJECTS[0], topic: '', question: '', sending: false, id: '', already: false, error: '' };
