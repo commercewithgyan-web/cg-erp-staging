@@ -1678,7 +1678,16 @@ function desktopSignIn() {
       msg(navigator.onLine === false ? 'You are offline. Check the connection, then try again.' : e && e.name === 'AbortError' ? 'The server is taking too long. Try again in a moment.' : 'Could not reach the server. Try again.');
     } finally { clearTimeout(timer); go.disabled = false; }
   };
-  document.getElementById('dskCode').focus();
+  // AD-04: the typed or pasted code itself becomes capitals (not only its look), keeping the caret where it was.
+  const dskIn = document.getElementById('dskCode');
+  dskIn.addEventListener('input', () => {
+    const v = dskIn.value, up = v.toUpperCase();
+    if (v === up) return;
+    const a = dskIn.selectionStart, b = dskIn.selectionEnd;
+    dskIn.value = up;
+    try { dskIn.setSelectionRange(a, b); } catch (_) {}
+  });
+  dskIn.focus();
 }
 
 CGNet.allowDesktop();
