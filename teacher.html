@@ -229,6 +229,53 @@ function classify(raw, body) {
 const RETRIES = 2, RETRY_MS = cfg.retryMs || 1500;
 const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
 let onAuthFail = () => {};
+/* ---- UI responsiveness (UI-RESP-01): feedback the user sees before any server answer ----
+ * Press state and Telegram haptic on touch (no wait for click), a thin bar while any request is
+ * really in flight, skeleton placeholders for loading screens. Visual only: no data, no auth. */
+let inflight = 0;
+const bar = () => document.getElementById('cg-netbar');
+function netBusy(d) { inflight = Math.max(0, inflight + d); const b = bar(); if (b) b.classList.toggle('on', inflight > 0); }
+const FEEDBACK_CSS = ':where(button,[onclick],a,.rowitem){-webkit-tap-highlight-color:transparent;touch-action:manipulation}' +
+  ':where(button,[onclick]):not(:disabled):active{opacity:.72;scale:.97;transition:opacity 60ms,scale 60ms}' +
+  '#cg-netbar{position:fixed;top:0;left:0;right:0;height:3px;z-index:99;pointer-events:none;opacity:0;transition:opacity .15s;background:linear-gradient(90deg,transparent,var(--accent,#6442b2),transparent);background-size:40% 100%;background-repeat:no-repeat}' +
+  '#cg-netbar.on{opacity:1;animation:cgbar 1s linear infinite}@keyframes cgbar{from{background-position:-40% 0}to{background-position:140% 0}}' +
+  '.cg-skel{display:grid;gap:10px}.cg-skel i{display:block;height:14px;border-radius:7px;background:var(--line,#e4e2ed);animation:cgpulse 1.1s ease-in-out infinite}' +
+  '.cg-skel i:nth-of-type(2){width:82%}.cg-skel i:nth-of-type(3){width:64%}@keyframes cgpulse{50%{opacity:.45}}' +
+  '@media(prefers-reduced-motion:reduce){#cg-netbar.on,.cg-skel i{animation:none}}';
+function feedback() {
+  if (document.getElementById('cg-netbar')) return;
+  const st = document.createElement('style'); st.textContent = FEEDBACK_CSS; document.head.appendChild(st);
+  const b = document.createElement('div'); b.id = 'cg-netbar'; b.setAttribute('aria-hidden', 'true'); document.body.appendChild(b);
+  netBusy(0);
+  /* A touchstart listener lets Android/iOS WebViews show :active at touch-down, not after release. */
+  document.addEventListener('touchstart', () => {}, { passive: true });
+  document.addEventListener('pointerdown', e => {
+    const t = e.target && e.target.closest && e.target.closest('button:not(:disabled),[onclick]');
+    if (t && tg && tg.HapticFeedback) { try { tg.HapticFeedback.selectionChanged(); } catch (x) { /* older client */ } }
+  }, { passive: true, capture: true });
+}
+if (document.body) feedback(); else document.addEventListener('DOMContentLoaded', feedback);
+/* Placeholder for a screen that is waiting for the server. Wording kept from the approved build. */
+const skeleton = slow => `<div class="card cg-skel" data-cg-wait role="status" aria-busy="true"><p class="sub">${slow ? 'Still loading. The server is busy; please wait.' : 'Loading from the server…'}</p><i></i><i></i><i></i></div>`;
+
+/* ---- shared read-cache policy (UI-RESP-02) ----
+ * A read is reused for TTL_MS. After that the last value is still drawn at once and a refresh runs
+ * in the background (stale-while-revalidate); writes and auth failures still drop the cache.
+ * Screens redraw for an answer only when they are waiting for it, or when they show that read and
+ * the user is not typing (a background answer never wipes a field being edited). */
+const TTL_MS = cfg.cacheMs || 5 * 60 * 1000;
+let pass = null;
+function used(key) {
+  if (!pass) { pass = new Set(); Promise.resolve().then(() => { lastPass = pass; pass = null; }); }
+  pass.add(key);
+}
+let lastPass = new Set();
+const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
+const waiting = () => !!document.querySelector('[data-cg-wait]');
+const shows = key => (pass && pass.has(key)) || lastPass.has(key);
+const stale = entry => 'value' in entry && entry.at && Date.now() - entry.at > TTL_MS;
+function needsRedraw(key, background) { return background ? shows(key) && !typing() : waiting() || shows(key); }
+
 function create(safeReads) {
   const isRead = a => (typeof safeReads === 'function' ? safeReads(a) : safeReads.has ? safeReads.has(a) : safeReads.includes(a));
   /* Resend (twice at most) only when safe: the server said nothing was saved, or the call is a read.
@@ -243,6 +290,7 @@ function create(safeReads) {
       let body, unusable = false;
       try {
         // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
+        netBusy(1);
         const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ action, payload, initData: auth }), signal: ctl.signal });
         const text = await res.text();
@@ -253,7 +301,7 @@ function create(safeReads) {
           if (e && e.name === 'AbortError') throw new CGError(read ? 'TIMEOUT' : 'UNCONFIRMED', action + ' timed out');
           throw new CGError(unusable ? 'BUSY' : 'OFFLINE', unusable ? 'unusable reply to ' + action : String(e));
         }
-      } finally { clearTimeout(timer); }
+      } finally { clearTimeout(timer); netBusy(-1); }
       const busy = body && body.code === 'SERVER_BUSY' && body.retryable === true;
       if (!unusable && !(busy && attempt < RETRIES)) {
         try { return unwrap(body); } catch (e) { if (e.auth) onAuthFail(e); throw e; }
@@ -322,7 +370,7 @@ const pending = {
   put: (key, items) => items.length ? session.set('cg-pending-' + key, JSON.stringify(items)) : session.del('cg-pending-' + key)
 };
 
-return { CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
+return { skeleton, used, stale, needsRedraw, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
   allowDesktop: () => { desktopOk = true; }, desktop: () => desktopOk && !inTelegram() && !!session.get(DESKTOP_KEY) };
 })();
 </script><script>
@@ -341,18 +389,30 @@ const safeReads = new Set();
 const call = CGNet.create(safeReads);
 const unwrap = CGNet.unwrap;
 
-/* Returns the cached entry, or null after starting the load. */
+/* Returns the cached entry, starting the load when there is none.
+ * UI-RESP-02: an entry older than CGNet.TTL_MS keeps its value on screen while it is refreshed in the background. */
+function fetchInto(key, action, payload, background) {
+  const entry = { t0: Date.now() }, prev = cache.get(key);
+  if (background && prev) { entry.value = prev.value; entry.at = prev.at; entry.refreshing = true; }
+  cache.set(key, entry);
+  if (!background) setTimeout(() => { if (cache.get(key) === entry && !('value' in entry) && !entry.error) render(false); }, 6500);
+  call(action, payload).then(v => { entry.value = v; entry.at = Date.now(); entry.refreshing = false; },
+    e => {
+      entry.refreshing = false;
+      if (background && !CGNet.asError(e).auth) return; // keep the last good value; the next expiry tries again
+      delete entry.value; entry.err = CGNet.asError(e); entry.error = entry.err.message; if (entry.err.auth) cache.set(key, entry); /* data was dropped; only the error stays */
+    })
+    .finally(() => { if (cache.get(key) === entry && CGNet.needsRedraw(key, background)) render(false); });
+  return entry;
+}
 function load(action, payload = {}) {
   safeReads.add(action);
   const key = action + JSON.stringify(payload);
+  CGNet.used(key);
   const hit = cache.get(key);
-  if (hit) return hit;
-  const entry = { t0: Date.now() };
-  cache.set(key, entry);
-  setTimeout(() => { if (cache.get(key) === entry && !('value' in entry) && !entry.error) render(false); }, 6500);
-  call(action, payload).then(v => { entry.value = v; }, e => { entry.err = CGNet.asError(e); entry.error = entry.err.message; if (entry.err.auth) cache.set(key, entry); /* data was dropped; only the error stays */ })
-    .finally(() => { if (cache.get(key) === entry) render(false); });
-  return entry;
+  if (!hit) return fetchInto(key, action, payload, false);
+  if (!hit.refreshing && CGNet.stale(hit)) return fetchInto(key, action, payload, true);
+  return hit;
 }
 window.cgRetry = () => { for (const [k, v] of cache) if (v.error) cache.delete(k); render(false); };
 window.cgRefresh = () => { cache.clear(); render(false); };
@@ -370,7 +430,7 @@ function withData(head, wants, draw) {
       (e.retry ? actions(btn('Try again', 'cgRetry()')) : ''));
   }
   const slow = got.some(e => !('value' in e) && !e.error && Date.now() - e.t0 > 6000);
-  if (got.some(e => !('value' in e))) return head + card(`<p class="sub" role="status">${slow ? 'Still loading. The server is busy; please wait.' : 'Loading from the server…'}</p>`);
+  if (got.some(e => !('value' in e))) return head + CGNet.skeleton(slow);
   return head + draw(...got.map(e => e.value));
 }
 
