@@ -343,15 +343,22 @@ function telegram({ isRoot, back, retheme }) {
     try { tg.ready(); tg.expand(); } catch (e) { /* older client */ }
     /* In Telegram, "system" theme follows Telegram's theme, not the phone's. */
     const mm = window.matchMedia.bind(window);
-    window.matchMedia = q => /prefers-color-scheme:\s*dark/.test(q)
-      ? Object.assign(Object.create(mm(q)), { matches: tg.colorScheme === 'dark', media: q }) : mm(q);
+    /* A plain object: MediaQueryList.matches is getter-only, so assigning it throws in Telegram's WebView. */
+    window.matchMedia = q => {
+      const real = mm(q);
+      if (!/prefers-color-scheme:\s*dark/.test(q)) return real;
+      return { matches: tg.colorScheme === 'dark', media: q, onchange: null,
+        addEventListener: (t, f, o) => real.addEventListener(t, f, o), removeEventListener: (t, f, o) => real.removeEventListener(t, f, o),
+        addListener: f => real.addListener(f), removeListener: f => real.removeListener(f), dispatchEvent: e => real.dispatchEvent(e) };
+    };
     const vp = () => document.documentElement.style.setProperty('--tg-viewport-height', (tg.viewportStableHeight || window.innerHeight) + 'px');
     try {
       tg.onEvent('themeChanged', () => retheme());
       tg.onEvent('viewportChanged', vp);
       if (tg.BackButton) tg.BackButton.onClick(() => back());
     } catch (e) { /* older client */ }
-    vp(); retheme();
+    vp();
+    try { retheme(); } catch (e) { console.error('retheme failed', e); }
   }
   /* Keyboard: keep the focused field visible above the on-screen keyboard. */
   document.addEventListener('focusin', e => {
