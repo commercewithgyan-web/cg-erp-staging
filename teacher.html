@@ -905,16 +905,18 @@ views.T14 = () => withData(heading('Student', 'Academic record'), [ROSTER], r =>
   const roll = q('studentRoll', sess.student);
   const chooser = choose('studentRoll', 'Student', rollPairs(activeOf(r)), sess.student, 'cgPickStudent(this.value)');
   if (!roll) return card(chooser) + blank('Choose a student', 'The academic record appears here.');
-  return card(chooser) + withData('', [['getStudentRecord', { rollNo: roll }]], res => {
-    const s = res.student || {};
-    const att = (r.attendance || []).filter(a => String(a.Roll_No) === roll);
-    const here = att.filter(a => /^[PL]$/i.test(a.Status)).length;
-    return `<h2>${esc(nameOf(s))}</h2>` + card(kv('Roll number', s.Roll_No || roll) + kv('Class', classOf(s.Class) || '—') + kv('Board', s.Board || 'Not recorded') +
+  // The staff-only roster already carries this row (fee fields removed for a Sub-Admin), so the
+  // record needs no admin-only read. Parent contact is shown to staff here, never in the Student app.
+  const s = (r.students || []).find(x => String(x.Roll_No) === roll);
+  if (!s) return card(chooser) + blank('Student not found', 'This roll number is not on the roster.');
+  const parent = [s.Parent_Name, s.Parent_Mobile].map(v => String(v || '').trim()).filter(Boolean).join(' · ');
+  const att = (r.attendance || []).filter(a => String(a.Roll_No) === roll);
+  const here = att.filter(a => /^[PL]$/i.test(a.Status)).length;
+  return card(chooser) + `<h2>${esc(nameOf(s))}</h2>` + card(kv('Roll number', s.Roll_No || roll) + kv('Class', classOf(s.Class) || '—') + kv('Board', s.Board || 'Not recorded') +
         kv('Batch', s.Batch_ID || '—') + kv('Status', s.Status || '—') + kv('Attendance in recent records', att.length ? `${here} of ${att.length}` : 'No recent records') +
-        kv('Mastery', 'Not computed')) +
+        kv('Mastery', 'Not computed') + kv('Parent contact', parent || 'Not recorded')) +
       list(row('check', 'Recovery intervention', 'Missed classes and tasks', "openPage('T12')"), row('book', 'Academic doubts', 'Teacher queue', "openPage('T11')")) +
       note('Teacher does not modify finance, enrollment or role policies.');
-  });
 });
 window.cgPickStudent = v => { sess.student = v; render(false); };
 
