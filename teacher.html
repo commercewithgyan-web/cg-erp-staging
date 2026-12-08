@@ -229,6 +229,9 @@ function classify(raw, body) {
 const RETRIES = 2, RETRY_MS = cfg.retryMs || 1500;
 const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
 let onAuthFail = () => {};
+/* Apps Script answers a burst over its per-account limit with an HTML page (HTTP 200) before doPost
+ * runs (Phase D, 6 Dec 2026: 23 of 100 simultaneous calls). */
+const PLATFORM_REFUSAL = /too many scripts running simultaneously/i;
 /* ---- UI responsiveness (UI-RESP-01): feedback the user sees before any server answer ----
  * Press state and Telegram haptic on touch (no wait for click), a thin bar while any request is
  * really in flight, skeleton placeholders for loading screens. Visual only: no data, no auth. */
@@ -287,16 +290,17 @@ function create(safeReads) {
     const read = isRead(action);
     for (let attempt = 0; ; attempt++) {
       const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : WRITE_MS);
-      let body, unusable = false;
+      let body, unusable = false, refused = false;
       try {
         // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
         netBusy(1);
         const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ action, payload, initData: auth }), signal: ctl.signal });
         const text = await res.text();
-        try { body = JSON.parse(text); } catch (e) { unusable = true; throw e; }
+        try { body = JSON.parse(text); } catch (e) { unusable = true; refused = PLATFORM_REFUSAL.test(text); throw e; }
       } catch (e) {
-        if (!(unusable && attempt < RETRIES && read)) {
+        // A platform refusal page means the script never started, so nothing was saved: a write may be resent too.
+        if (!(unusable && attempt < RETRIES && (read || refused))) {
           if (navigator.onLine === false) throw new CGError('OFFLINE', String(e));
           if (e && e.name === 'AbortError') throw new CGError(read ? 'TIMEOUT' : 'UNCONFIRMED', action + ' timed out');
           throw new CGError(unusable ? 'BUSY' : 'OFFLINE', unusable ? 'unusable reply to ' + action : String(e));
@@ -545,7 +549,7 @@ return { call, load, withData, write, ask, q, val, input, text, pick, choose, li
  * handlers; rows are addressed by list index. */
 (() => {
 'use strict';
-const { withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST } = CG;
+const { load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST } = CG;
 const sess = { cls: '', subject: '', batch: '', student: '' };
 const ui = { marks: {}, preview: null, qa: {}, drafts: [] };
 
@@ -596,8 +600,11 @@ window.cgClass = (key) => {
 /* ---- Today ---- */
 views.T01 = () => {
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', weekday: 'long' }).format(new Date());
+  // Doubts, requests and manual tasks are admin-only. A refusal hides them instead of blanking the screen.
+  const mine = [['getDoubtQueue', {}], ['listStaffRequests', {}], ['listManualTasks', {}]];
+  const hidden = mine.map(w => load(w[0], w[1])).some(e => e.err && e.err.kind === 'FORBIDDEN');
   return withData(heading('Today', `${weekday} · ${todayIST()} · Daily teaching workspace`),
-    [LIVE, TABLE, ['getDoubtQueue', {}], ['listStaffRequests', {}], ['listManualTasks', {}]], (live, tt, doubts, reqs, tasks) => {
+    [LIVE, TABLE, ...(hidden ? [] : mine)], (live, tt, doubts = {}, reqs = {}, tasks = {}) => {
       adopt(live);
       const today = (tt.timetable || []).filter(s => String(s.Day).toLowerCase() === weekday.toLowerCase());
       const open = (doubts.doubts || []).filter(d => !d.teacherReply).length;
@@ -609,10 +616,10 @@ views.T01 = () => {
           ? `<span class="eyebrow">Timetable today</span><h2>Class ${esc(classOf(today[0].Class))} · ${esc(today[0].Subject)}</h2><p class="sub">${esc(today[0].Time_Slot)} · ${esc(today[0].Topic || '')}</p>`
           : '<span class="eyebrow">Timetable today</span><h2>No class on the timetable</h2><p class="sub">Choose a class to start a session.</p>';
       return `<div class="card hero"><div class="split"><div>${hero}</div></div>${actions(goBtn('Open class session', 'T02', 'primary'), goBtn('Choose class', 'T23'))}</div>` +
-        grid(stat('Open doubts', open), stat('Requests in review', pending)) + sec('Today’s priorities') +
+        (hidden ? '' : grid(stat('Open doubts', open), stat('Requests in review', pending))) + sec('Today’s priorities') +
         list(row('check', 'Attendance', 'Mark and confirm the class register', "openPage('T03')"),
-          row('book', 'Academic doubts', `${open} waiting for a reply`, "openPage('T11')"),
-          row('file', 'Recovery tasks', `${toConfirm} waiting for evidence`, "openPage('T12')")) +
+          ...(hidden ? [] : [row('book', 'Academic doubts', `${open} waiting for a reply`, "openPage('T11')"),
+            row('file', 'Recovery tasks', `${toConfirm} waiting for evidence`, "openPage('T12')")])) +
         menu(['file', 'Choose class', 'T23'], ['book', 'Daily briefing', 'T20'], ['check', 'Attendance correction', 'T21']);
     });
 };

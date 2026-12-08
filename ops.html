@@ -413,6 +413,9 @@ function classify(raw, body) {
 const RETRIES = 2, RETRY_MS = cfg.retryMs || 1500;
 const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
 let onAuthFail = () => {};
+/* Apps Script answers a burst over its per-account limit with an HTML page (HTTP 200) before doPost
+ * runs (Phase D, 6 Dec 2026: 23 of 100 simultaneous calls). */
+const PLATFORM_REFUSAL = /too many scripts running simultaneously/i;
 /* ---- UI responsiveness (UI-RESP-01): feedback the user sees before any server answer ----
  * Press state and Telegram haptic on touch (no wait for click), a thin bar while any request is
  * really in flight, skeleton placeholders for loading screens. Visual only: no data, no auth. */
@@ -471,16 +474,17 @@ function create(safeReads) {
     const read = isRead(action);
     for (let attempt = 0; ; attempt++) {
       const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : WRITE_MS);
-      let body, unusable = false;
+      let body, unusable = false, refused = false;
       try {
         // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
         netBusy(1);
         const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ action, payload, initData: auth }), signal: ctl.signal });
         const text = await res.text();
-        try { body = JSON.parse(text); } catch (e) { unusable = true; throw e; }
+        try { body = JSON.parse(text); } catch (e) { unusable = true; refused = PLATFORM_REFUSAL.test(text); throw e; }
       } catch (e) {
-        if (!(unusable && attempt < RETRIES && read)) {
+        // A platform refusal page means the script never started, so nothing was saved: a write may be resent too.
+        if (!(unusable && attempt < RETRIES && (read || refused))) {
           if (navigator.onLine === false) throw new CGError('OFFLINE', String(e));
           if (e && e.name === 'AbortError') throw new CGError(read ? 'TIMEOUT' : 'UNCONFIRMED', action + ' timed out');
           throw new CGError(unusable ? 'BUSY' : 'OFFLINE', unusable ? 'unusable reply to ' + action : String(e));
@@ -826,6 +830,7 @@ function onFee(title, sub, wants, draw) {
   });
 }
 const statement = roll => ['getFeeStatement', { rollNo: roll }];
+const heldNote = x => x && x.integrity && x.integrity.verified === false ? notice(`UNVERIFIED: ${x.integrity.reason} Official figures and receipts are withheld.`) : '';
 const chainNote = c => c === 'VERIFIED' ? note('Ledger chain: VERIFIED.') : notice(`Ledger chain: ${c || 'UNAVAILABLE'}. Do not rely on these totals until reconciled.`);
 
 /* ---- review requests (proposals only) ---- */
@@ -1090,7 +1095,7 @@ window.cgPromote = to => {
     payload: { rollNo: ui.roll, newClass, newBatchId: val('lifeBatch') }, done: r => 'Saved: ' + (r.transitionType || 'updated') });
 };
 window.cgComplete = () => write({ title: 'Mark the course complete?', body: 'Status becomes Graduated. Fees are not cleared.', action: 'markCourseCompletion', payload: { rollNo: ui.roll },
-  done: r => `Course completed.${r.outstandingBalance === null || r.outstandingBalance === undefined || r.outstandingBalance === '' ? ' Fee balance: read the ledger.' : ' Recorded balance: ' + r.outstandingBalance}` });
+  done: r => r.outstandingBalanceState === 'UNVERIFIED' ? 'Course completed. Fee balance: UNVERIFIED (ledger under review).' : `Course completed.${r.outstandingBalance === null || r.outstandingBalance === undefined || r.outstandingBalance === '' ? ' Fee balance: read the ledger.' : ' Recorded balance: ' + r.outstandingBalance}` });
 window.cgWithdraw = () => {
   if (!need([['wdEnrollment', 'Enrollment ID'], ['wdMode', 'Disposition'], ['wdRef', 'Evidence reference'], ['wdReason', 'Reason']])) return;
   const due = rupees('wdDue'), adv = rupees('wdAdvance');
@@ -1107,18 +1112,8 @@ views.O30 = () => withData(heading('App trial', 'Limited access, separate from t
 window.cgTrial = () => need([['trialLead', 'An inquiry'], ['trialReason', 'A reason']]) && propose({ type: 'TRIAL_REQUEST', enquiryId: val('trialLead'), reason: val('trialReason') }, 'Request a trial review?');
 
 /* ============ Finance (reads and review proposals only) ============ */
-views.O11 = () => withData(heading('Finance', 'Server totals. Posting is gated.'), [['getFeeStatement', {}]], all => {
-  const t = all.totals || {};
-  const chosen = ui.feeRoll ? withData(sec('Selected · ' + ui.feeRoll), [statement(ui.feeRoll), ['getStudentFeeLedger', { rollNo: ui.feeRoll }]], (s, led) =>
-    chainNote(s.ledgerChain) + grid(stat('Billed', s.billing.known ? money(s.billing.billedINR) : 'Unknown', s.billing.source), stat('Settled', money(s.settledINR)), stat('Outstanding', money(s.outstandingINR)), stat('Advance', money(s.advanceINR))) +
-    table(['Date', 'Type', 'Amount'], (led.ledger || []).map(e => [dayIST(e.Date || e.Timestamp), e.Type, money(e.Amount_Rs)]))) : '';
-  return chainNote(all.ledgerChain) + grid(stat('Billed', money(t.billedINR), t.billingUnknown ? `${t.billingUnknown} without known billing` : ''), stat('Settled', money(t.settledINR)), stat('Outstanding', money(t.outstandingINR))) +
-    chosen + list(row('file', 'Receipts and allocations', 'Read only', "openPage('O12')"), row('wallet', 'Financial correction', 'Review proposal', "openPage('O13')"),
-      row('wallet', 'Payment allocation review', 'No posting', "openPage('O31')"), row('settings', 'Fee policy drafts', 'Versioned, not activated', "openPage('O35')")) +
-    actions(gated('Post payment (gated)')) + sec('Students') + feeList(all);
-});
 views.O12 = () => onFee('Receipt and allocations', 'Read only', [statement], s =>
-  chainNote(s.ledgerChain) + card(kv('Settled', money(s.settledINR)) + kv('Outstanding', money(s.outstandingINR)) + kv('Unapplied advance', money(s.advanceINR))) +
+  chainNote(s.ledgerChain) + heldNote(s) + card(kv('Settled', money(s.settledINR)) + kv('Outstanding', money(s.outstandingINR)) + kv('Unapplied advance', money(s.advanceINR))) +
   sec('Receipt history') + table(['Receipt', 'Date', 'Amount', 'Mode', 'Invoice', 'Source'], (s.receipts || []).map(r => [r.receiptId, r.date, money(r.amountINR), r.mode, r.invoiceId, r.source])) +
   sec('Invoices') + table(['Invoice', 'Month', 'Due', 'Amount', 'Paid', 'Status'], (s.invoices || []).map(r => [r.invoiceNo, r.month, r.dueDate, money(r.amountINR), money(r.paidINR), r.status])));
 
@@ -1126,7 +1121,7 @@ const CORRECTIONS = { 'Refund money': 'a cash receipt', 'Reverse money allocatio
   'Refund unused advance': 'an advance', 'Reverse waiver': 'a waiver', 'New tuition waiver': 'a due' };
 views.O13 = () => onFee('Financial correction', 'Original receipt retained. A separate linked review is created.', [statement, () => REQUESTS('FINANCE_CORRECTION')], (s, reqs) => {
   openRequests = [];
-  return form(choose('cfType', 'Correction type', Object.keys(CORRECTIONS), '', 'render(false)') + input('cfOrigin', `Original reference (${CORRECTIONS[q('cfType')] || 'choose the type'})`) +
+  return heldNote(s) + form(choose('cfType', 'Correction type', Object.keys(CORRECTIONS), '', 'render(false)') + input('cfOrigin', `Original reference (${CORRECTIONS[q('cfType')] || 'choose the type'})`) +
     input('cfDescription', 'Description') + input('cfAmount', 'Amount (₹)', 'number', 'min="0.01" step="0.01"') + input('cfReference', 'Unique evidence reference') + text('cfReason', 'Reason and evidence') +
     actions(btn('Review linked correction', 'cgCorrection()'), gated('Post correction (gated)'))) +
     sec('Receipts on this account') + table(['Receipt', 'Date', 'Amount'], (s.receipts || []).map(r => [r.receiptId, r.date, money(r.amountINR)])) +
@@ -1140,7 +1135,7 @@ window.cgCorrection = () => {
 };
 views.O31 = () => onFee('Payment allocation review', 'Partial payment or unapplied advance. No posting.', [statement, () => REQUESTS('PAYMENT_ALLOCATION_REVIEW')], (s, reqs) => {
   openRequests = [];
-  return card(kv('Outstanding', money(s.outstandingINR)) + kv('Advance held', money(s.advanceINR))) +
+  return heldNote(s) + card(kv('Outstanding', money(s.outstandingINR)) + kv('Advance held', money(s.advanceINR))) +
     form(input('payTotal', 'Money received (₹)', 'number', 'min="0.01" step="0.01"') + choose('payMode', 'Mode', ['Cash', 'UPI']) + input('payApplied', 'Apply to dues (₹)', 'number', 'min="0" step="0.01"') +
       input('payAdvance', 'Keep as advance (₹)', 'number', 'min="0" step="0.01"') + input('payRef', 'Unique evidence reference') + text('payReason', 'Reason') +
       actions(btn('Review allocation', 'cgAllocate()'), gated('Post payment (gated)'))) + history({ requests: (reqs.requests || []).filter(r => r.rollNo === ui.feeRoll) });
@@ -1358,7 +1353,7 @@ window.cgRecord = () => {
 /* ============ System ============ */
 views.O23 = () => withData(heading('System settings', 'Owner and admin only'), [['getAppConfig', {}]], c =>
   `<div class="deskgrid"><div>${list(row('settings', 'Versioned policies', 'Status, conflicts, approval', "openPage('O24')"), row('chat', 'Message templates', 'Drafts and activation', "openPage('O25')"), row('users', 'Roles and feature gates', 'Server enforced', "openPage('O26')"))}</div><div>` +
-  list(row('alert', 'Monitoring and audit', 'Health and audit log', "openPage('O27')"), row('file', 'Backup and restore', 'Create a copy; restore disabled', "openPage('O28')"), row('book', 'Academic and operational settings', 'Per-setting editor', "openPage('O37')")) + '</div></div>' +
+  list(row('alert', 'Monitoring and audit', 'Health and audit log', "openPage('O27')"), row('file', 'Backup and restore', 'Create a copy; restore disabled', "openPage('O28')"), row('book', 'Academic and operational settings', 'Per-setting editor', "openPage('O37')"), row('settings', 'Desktop sign-in', 'Use OPS on a computer', "openPage('O46')")) + '</div></div>' +
   sec('Governance') + `<div class="deskgrid"><div>${list(row('settings', 'Feature control centre', 'Phases, activation, emergency disable', "openPage('O41')"), row('wallet', 'Financial reconciliation and disputes', 'Cases that block finance actions', "openPage('O42')"), row('file', 'Privacy requests and retention', 'Data rights, legal holds, dry run', "openPage('O43')"))}</div><div>${list(row('users', 'Guardian verification and consent', 'Staff-recorded guardian decisions', "openPage('O44')"), row('calendar', 'Controlled pilot', 'Roster and enforcement', "openPage('O45')"))}</div></div>` +
   sec('Application settings') + table(['Key', 'Value'], Object.entries(c.config || {}).map(([k, v]) => [k, /token|secret|key|password/i.test(k) ? 'Hidden' : v])));
 
@@ -1756,6 +1751,177 @@ function desktopSignIn() {
   });
   dskIn.focus();
 }
+
+/* ============ Fee module (fee integrity programme) ============
+ * Every figure is the server ledger's. The client never sends a balance, a name or a receipt amount.
+ * Recording, reversal, refund and receipt delivery each stay behind their own owner flag, shown here
+ * from the server and checked again by it. A server warning needs a second, explicit confirmation.
+ * One request id per payment draft: a double click, a resend or a timed-out retry replays, never re-posts. */
+const FIN = SCREENS.O11[0];
+Object.assign(SCREENS, {
+  O47: [FIN, 'Record fee payment', 'Recorded once in the ledger. Warnings need a second confirmation.', 'recordFeePayment', 'MASTER_ERP: Fee_Ledger'],
+  O48: [FIN, 'Fee receipt', 'Built by the server from the ledger, by receipt number', 'generatePrintableFeeReceipt; sendFeeReceiptTelegram', 'MASTER_ERP: Fee_Ledger'],
+  O49: [FIN, 'Fee collection report', 'Money in and out by day and mode', 'getFeeCollectionReport', 'MASTER_ERP: Fee_Ledger'],
+  O50: [FIN, 'Fee recovery and discrepancies', 'Pending sheet updates, mismatches and duplicate references', 'getFeeOpsDashboard; retryFeeSync', 'MASTER_ERP: Fee_Sync_Queue'],
+  O51: [FIN, 'Reverse or refund a receipt', 'A linked entry. The original receipt is never changed.', 'reverseFeePayment; recordFeeRefund', 'MASTER_ERP: Fee_Ledger']
+});
+const DASH = ['getFeeOpsDashboard', {}];
+const flagPill = (label, on) => pill(label + (on ? ': on' : ': off'), on ? 'ok' : 'warn');
+const gateNote = (flag, what) => notice(`${what} is off. It is switched on only by the owner (script property ${flag}). Nothing can be recorded here.`);
+ui.pay = null; ui.receiptId = ''; ui.receipt = null; ui.report = null;
+
+views.O11 = () => withData(heading('Finance', 'Server ledger totals'), [['getFeeStatement', {}], DASH], (all, d) => {
+  const t = all.totals || {}, f = d.flags || {};
+  const chosen = ui.feeRoll ? withData(sec('Selected · ' + ui.feeRoll), [statement(ui.feeRoll), ['getStudentFeeLedger', { rollNo: ui.feeRoll }]], (s, led) =>
+    chainNote(s.ledgerChain) + heldNote(s) + grid(stat('Billed', s.billing.known ? money(s.billing.billedINR) : 'Unknown', s.billing.source), stat('Settled', money(s.settledINR)), stat('Outstanding', money(s.outstandingINR)), stat('Advance', money(s.advanceINR))) +
+    table(['Date', 'Type', 'Amount'], (led.ledger || []).map(e => [dayIST(e.Date || e.Timestamp), e.Integrity ? `${e.Type} · ${e.Integrity}` : e.Type, money(e.Amount_Rs)]))) : '';
+  return chainNote(all.ledgerChain || d.ledgerChain) + heldNote(all) +
+    grid(stat('Billed', money(t.billedINR), t.billingUnknown ? `${t.billingUnknown} without known billing` : ''), stat('Settled', money(t.settledINR)), stat('Outstanding', money(t.outstandingINR))) +
+    card(`<p class="sub">Owner switches</p>` + [flagPill('Record payment', f.opsRecording), flagPill('Reversal', f.reversal), flagPill('Refund', f.refund), flagPill('Telegram receipt', f.receiptTelegram)].join(' ') +
+      kv('Duplicate cash rule', f.cashDuplicatePolicy || 'CONFIRM') + kv('Not approved (refused by the server)', (d.unapprovedTypes || []).join(', '))) +
+    ((d.syncQueue || []).length || (d.discrepancies || []).length || (d.duplicateReferences || []).length
+      ? notice(`${(d.syncQueue || []).length} pending sheet updates · ${(d.discrepancies || []).length} mismatches · ${(d.duplicateReferences || []).length} duplicate references. Open recovery.`) : note('No pending sheet updates, mismatches or duplicate references.')) +
+    chosen + list(row('wallet', 'Record fee payment', f.opsRecording ? 'Ledger entry with receipt' : 'Off (owner switch)', "openPage('O47')"),
+      row('file', 'Fee receipt', 'Preview, print, resend', "openPage('O48')"),
+      row('file', 'Receipts and allocations', 'Read only', "openPage('O12')"),
+      row('calendar', 'Fee collection report', 'By day and mode', "openPage('O49')"),
+      row('settings', 'Fee recovery and discrepancies', 'Retry pending updates', "openPage('O50')"),
+      row('wallet', 'Reverse or refund a receipt', f.reversal || f.refund ? 'Linked entry' : 'Off (owner switch)', "openPage('O51')"),
+      row('wallet', 'Financial correction', 'Review proposal', "openPage('O13')"),
+      row('wallet', 'Payment allocation review', 'No posting', "openPage('O31')"),
+      row('settings', 'Fee policy drafts', 'Versioned, not activated', "openPage('O35')")) +
+    sec('Students') + feeList(all);
+});
+
+/* ---- record a payment ---- */
+const payInputs = () => ({ paidAmountINR: rupees('fpAmount'), paymentMode: val('fpMode'), utr: val('fpUtr'), note: val('fpNote') });
+views.O47 = () => withData('', [DASH], d => (d.flags || {}).opsRecording
+  ? onFee('Record fee payment', 'Recorded once in the ledger. Warnings need a second confirmation.', [statement], s => {
+    const p = ui.pay && ui.pay.roll === ui.feeRoll ? ui.pay : null;
+    const warn = p && p.confirm ? card(`<h2>Check before recording</h2>` + p.confirm.reasons.map(r => `<p class="sub">${esc(r.message || r.code)}</p>`).join('') +
+      note('Nothing has been recorded yet. The confirmation expires in 10 minutes.') +
+      actions(btn('Record anyway', 'cgPayConfirm()'), btn('Cancel', 'cgPayCancel()', 'secondary'))) : '';
+    return chainNote(s.ledgerChain) + heldNote(s) + card(kv('Billed', s.billing.known ? money(s.billing.billedINR) : 'Unknown') + kv('Settled', money(s.settledINR)) +
+      kv('Outstanding', money(s.outstandingINR)) + kv('Advance held', money(s.advanceINR))) + warn +
+      form(input('fpAmount', 'Amount received (₹)', 'number', 'min="0.01" max="200000" step="0.01" inputmode="decimal"') +
+        pick('fpMode', 'Mode', [['UPI', 'UPI'], ['BANK', 'Bank transfer'], ['CASH', 'Cash'], ['CHEQUE', 'Cheque']], 'UPI') +
+        input('fpUtr', 'UPI / bank reference (not needed for cash)') + text('fpNote', 'Note (optional)') +
+        actions(btn('Review and record', 'cgPay()'))) +
+      note('The balance, receipt number and receipt are taken from the ledger after saving. Discounts, waivers and coins cannot be applied here.');
+  })
+  : heading('Record fee payment', 'Off') + gateNote('FEE_OPS_RECORDING_ENABLED', 'Recording fee payments in OPS') + actions(gated('Record payment (off)')));
+function payFingerprint(x) { return [ui.feeRoll, x.paidAmountINR, x.paymentMode, (x.utr || '').toUpperCase().replace(/\s+/g, '')].join('|'); }
+function payPayload(x, token) {
+  const fp = payFingerprint(x);
+  if (!ui.pay || ui.pay.fp !== fp) ui.pay = { fp, roll: ui.feeRoll, requestId: 'ops-fee-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) };
+  const body = { requestId: ui.pay.requestId, rollNo: ui.feeRoll, paidAmountINR: x.paidAmountINR, paymentMode: x.paymentMode };
+  if (x.utr) body.utr = x.utr;
+  if (x.note) body.note = x.note;
+  if (token) body.confirmToken = token;
+  return body;
+}
+function postPay(x, token) {
+  const payload = payPayload(x, token);
+  write({ title: token ? 'Record this payment anyway?' : 'Record this payment?',
+    body: `${ui.feeRoll} · ${money(x.paidAmountINR)} · ${x.paymentMode}${x.utr ? ' · ' + x.utr : ''}. This adds one ledger entry. It cannot be edited later, only reversed.`,
+    action: 'recordFeePayment', payload, keep: true,
+    refused: b => {
+      if (b && b.code === 'CONFIRM_REQUIRED' && b.confirmToken) { ui.pay.confirm = { token: b.confirmToken, reasons: b.reasons || [], x }; return true; }
+      return false;
+    },
+    done: r => {
+      const id = r && r.receiptId;
+      ui.pay = null; draft = {}; ui.receiptId = id || ''; ui.receipt = null;
+      return `${r && r.replayed ? 'Already recorded' : 'Recorded'}: receipt ${id} · ${money(r && r.paidAmountINR)}. Outstanding now ${money(r && r.outstandingINR)}.` +
+        (r && r.projections && Object.values(r.projections).includes('PENDING') ? ' Some sheet updates are pending; see recovery.' : '');
+    } });
+}
+window.cgPay = () => {
+  const x = payInputs();
+  if (!(x.paidAmountINR > 0)) return refuse('Enter the amount received, in rupees with at most 2 decimals.');
+  if (x.paidAmountINR > 200000) return refuse('One payment cannot be more than ₹2,00,000.');
+  if (x.paymentMode !== 'CASH' && !x.utr) return refuse('Enter the UPI or bank reference.');
+  if (ui.pay) ui.pay.confirm = null;
+  postPay(x, '');
+};
+window.cgPayConfirm = () => { const c = ui.pay && ui.pay.confirm; if (c) postPay(c.x, c.token); };
+window.cgPayCancel = () => { if (ui.pay) ui.pay.confirm = null; render(false); };
+
+/* ---- receipt ---- */
+views.O48 = () => withData(heading('Fee receipt', 'Built by the server from the ledger'), [DASH], d => {
+  const r = ui.receipt, f = d.flags || {};
+  return form(input('rcId', 'Receipt number', 'text', 'autocapitalize="characters"', ui.receiptId) + actions(btn('Show receipt', 'cgReceipt()'))) +
+    (r ? card(kv('Receipt', r.receipt.receiptId) + kv('Student', `${r.receipt.studentName || ''} · ${r.receipt.rollNo}`) + kv('Amount', money(r.receipt.amountINR)) +
+      kv('Status', r.receipt.status) + kv('Balance after this receipt', money(r.receipt.balanceAtReceiptINR)) + kv('Outstanding today', money(r.receipt.currentOutstandingINR)) +
+      kv('Seal', String(r.sha256Seal || '').slice(0, 16) + '…')) +
+      `<div class="card"><iframe id="rcFrame" title="Receipt preview" sandbox="allow-modals allow-same-origin" style="width:100%;height:70vh;border:0;background:#fff" srcdoc="${esc(r.html)}"></iframe></div>` +
+      actions(btn('Print', 'cgReceiptPrint()', 'secondary'), f.receiptTelegram ? btn('Send to student on Telegram', 'cgReceiptSend()') : gated('Send on Telegram (off)')) +
+      note('Printing or sending again never records a payment.') : empty('Enter a receipt number. Recent receipts are on each student\'s statement.'));
+});
+window.cgReceipt = () => {
+  const id = val('rcId').toUpperCase();
+  if (!id) return refuse('Enter a receipt number.');
+  ui.receiptId = id; ui.receipt = null;
+  ask('generatePrintableFeeReceipt', { receiptId: id }, r => { ui.receipt = r && r.receipt ? r : null; if (!ui.receipt) err('No receipt came back.'); });
+};
+window.cgReceiptPrint = () => { const fr = document.getElementById('rcFrame'); try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { err('Printing is not available here.'); } };
+window.cgReceiptSend = () => ui.receipt && write({ title: 'Send this receipt on Telegram?', body: `${ui.receipt.receipt.receiptId} to the student's linked Telegram. No payment is created.`,
+  action: 'sendFeeReceiptTelegram', payload: { receiptId: ui.receipt.receipt.receiptId }, keep: true, done: () => 'Receipt sent.' });
+
+/* ---- collection report ---- */
+views.O49 = () => {
+  const from = q('crFrom', todayIST()), to = q('crTo', from);
+  return withData(heading('Fee collection report', 'Money in and out by day and mode'), [['getFeeCollectionReport', { from, to }]], r => {
+    const t = r.totals || {}, modes = Object.keys(t.byModeINR || {});
+    return heldNote(r) + form(input('crFrom', 'From', 'date', `onchange="draft.crFrom=this.value;render(false)"`, from) + input('crTo', 'To', 'date', `onchange="draft.crTo=this.value;render(false)"`, to)) +
+      grid(stat('Received', money(t.inINR)), stat('Refunded', money(t.refundINR)), stat('Net cash flow', money(t.netCashFlowINR)), stat('Reversed (correction)', money(t.reversalINR), 'Not money paid back')) +
+      sec('By mode') + table(['Mode', 'Net'], modes.map(m => [m, money(t.byModeINR[m])])) +
+      sec('By day') + table(['Date', 'Received', 'Refunded', 'Reversed', 'Net'], (r.days || []).map(x => [x.date, money(x.inINR), money(x.refundINR), money(x.reversalINR), money(x.netCashFlowINR)])) +
+      sec('Entries') + table(['Date', 'Entry', 'Roll', 'Type', 'Mode', 'Amount', 'Reference'], (r.days || []).flatMap(x => (x.entries || []).map(e => [x.date, e.entryId, e.rollNo, e.type, e.mode, money(e.amountINR), e.utr])));
+  });
+};
+
+/* ---- recovery and discrepancies ---- */
+views.O50 = () => withData(heading('Fee recovery and discrepancies', 'The ledger is the record. Sheets are rebuilt from it.'), [DASH], d =>
+  chainNote(d.ledgerChain) + grid(stat('Pending sheet updates', (d.syncQueue || []).length), stat('Mismatches', (d.discrepancies || []).length), stat('Duplicate references', (d.duplicateReferences || []).length), stat('Ledger rows', d.ledgerRows)) +
+  sec('Pending sheet updates') + table(['Entry', 'Roll', 'Sheet', 'Error', 'Tries', 'Since'], (d.syncQueue || []).map(x => [x.entryId, x.rollNo, x.target, x.error, x.attempts, x.createdAt])) +
+  actions(btn('Retry updates and recover audit', 'cgFeeRetry()')) +
+  sec('Mismatches (sheet vs ledger)') + table(['Roll', 'Field', 'Sheet', 'Ledger'], (d.discrepancies || []).map(x => [x.rollNo, x.field, money(x.sheetINR), money(x.ledgerINR)])) +
+  sec('Same reference on two receipts') + table(['Reference', 'Receipts'], (d.duplicateReferences || []).map(x => [x.utr, (x.entries || []).join(', ')])) +
+  note('Retrying rewrites sheet copies and missing audit entries from the ledger. It never adds a ledger entry. Entries under 10 minutes old are left for later.'));
+window.cgFeeRetry = () => write({ title: 'Retry updates and recover audit?', body: 'Sheets and missing audit entries are rebuilt from the ledger. No payment is added.', action: 'retryFeeSync', payload: {},
+  done: r => { const a = r.audit || {}; return `Retried ${r.retried}: ${r.done} done, ${r.stillPending} still pending. Audit: ${a.recovered || 0} recovered, ${a.tooRecent || 0} too recent, ${a.failed || 0} failed.` +
+    (a.remaining ? ` ${a.remaining} more to recover: press again.` : '') +
+    (a.error ? ` Audit recovery failed: ${a.error}` : '') +
+    ((a.discrepancies || []).length ? ` Cannot recover: ${a.discrepancies.slice(0, 10).map(x => x.entryId + ' (' + x.reason + ')').join(', ')}${a.discrepancies.length > 10 ? ' and ' + (a.discrepancies.length - 10) + ' more' : ''}.` : ''); } });
+
+/* ---- reversal and refund (each behind its own owner switch) ---- */
+views.O51 = () => withData(heading('Reverse or refund a receipt', 'A linked entry. The original receipt is never changed.'), [DASH], d => {
+  const f = d.flags || {};
+  return (f.reversal ? sec('Reverse a wrong entry (no money moves)') + form(input('rvId', 'Receipt number') + text('rvReason', 'Reason (at least 10 characters)') + actions(btn('Review reversal', 'cgReverse()')))
+      : sec('Reverse a wrong entry') + gateNote('FEE_REVERSAL_ENABLED', 'Reversal')) +
+    (f.refund ? sec('Record a refund already paid back') + form(input('rfId', 'Receipt number') + input('rfAmount', 'Amount paid back (₹)', 'number', 'min="0.01" step="0.01" inputmode="decimal"') +
+      pick('rfMode', 'Paid back by', [['CASH', 'Cash'], ['UPI', 'UPI'], ['BANK', 'Bank transfer']], 'CASH') + input('rfEvidence', 'Evidence (UPI/bank reference or cash voucher number)') +
+      text('rfReason', 'Reason (at least 10 characters)') + actions(btn('Review refund', 'cgRefund()'))) + note('Gateway refunds are not built.')
+      : sec('Record a refund') + gateNote('FEE_REFUND_ENABLED', 'Refunds'));
+});
+const once = (k, x) => { const key = k + JSON.stringify(x); ui[k] = ui[k] && ui[k].key === key ? ui[k] : { key, id: 'ops-' + k + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) }; return ui[k].id; };
+window.cgReverse = () => {
+  if (!need([['rvId', 'A receipt number']])) return;
+  if (val('rvReason').length < 10) return refuse('Give a reason of at least 10 characters.');
+  const x = { receiptId: val('rvId').toUpperCase(), reason: val('rvReason') };
+  write({ title: 'Reverse this receipt?', body: `${x.receiptId}: a reversal entry is added and linked. The original stays. This cannot be undone.`, action: 'reverseFeePayment',
+    payload: Object.assign({ requestId: once('rv', x) }, x), done: r => `Reversed ${r.receiptId} (${r.reversalId}). Outstanding now ${money(r.outstandingINR)}.` });
+};
+window.cgRefund = () => {
+  if (!need([['rfId', 'A receipt number'], ['rfEvidence', 'Evidence']])) return;
+  const amount = rupees('rfAmount');
+  if (!(amount > 0)) return refuse('Enter the amount paid back, in rupees with at most 2 decimals.');
+  if (val('rfReason').length < 10) return refuse('Give a reason of at least 10 characters.');
+  const x = { receiptId: val('rfId').toUpperCase(), amountINR: amount, refundMode: val('rfMode'), evidenceRef: val('rfEvidence'), reason: val('rfReason') };
+  write({ title: 'Record this refund?', body: `${money(amount)} paid back against ${x.receiptId} by ${x.refundMode}. Record it only after the money has actually been paid back.`, action: 'recordFeeRefund',
+    payload: Object.assign({ requestId: once('rf', x) }, x), done: r => `Refund ${r.refundId} recorded. Outstanding now ${money(r.outstandingINR)}.` });
+};
 
 CGNet.allowDesktop();
 if (!CGNet.proof() && CGNet.cfg.url) desktopSignIn();
