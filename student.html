@@ -1243,6 +1243,9 @@ window.cgSend = async () => {
 const claim = { draft: '', sending: false, error: '', roll: '' };
 window.cgClaimDraft = v => { claim.draft = v; };
 window.cgClaimReset = () => Object.assign(claim, { draft: '', error: '', roll: '' });
+// "Account linked" is only the reply to the claim just made. Opening the screen again starts from the form, so a
+// link the server has since removed (role switch, unbind) is never shown from memory.
+{ const openRaw = window.openPage; window.openPage = (r, ...rest) => { if (r === 'claimPreview') window.cgClaimReset(); return openRaw(r, ...rest); }; }
 window.cgClaim = async () => {
   if (claim.sending) return;
   const claimCode = claim.draft.trim();
