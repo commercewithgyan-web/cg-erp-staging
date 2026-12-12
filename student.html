@@ -466,6 +466,10 @@ const pending = {
 return { skeleton, used, stale, needsRedraw, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
   allowDesktop: () => { desktopOk = true; }, desktop: () => desktopOk && !inTelegram() && !!session.get(DESKTOP_KEY) };
 })();
+/* Item 13 (11 Dec): headings receive programmatic focus on every route change so screen readers
+ * announce the page. That focus is not interactive, so the browser's default outline box on the
+ * heading is suppressed; buttons and inputs keep their :focus-visible ring. */
+(function () { try { const s = document.createElement('style'); s.textContent = 'h1[tabindex="-1"]:focus{outline:none}'; document.head.appendChild(s); } catch (e) {} })();
 </script><script>
 /* CG ERP T80: connects the approved Student V4 screens to the existing ERP backend.
  * Rules: only server data is rendered; every screen without a verified contract says so and
@@ -668,6 +672,8 @@ window.cgStartQuiz = () => {
       const kept = JSON.parse(CGNet.session.get(QUIZ_KEY) || 'null');
       if (kept && kept.pack === quiz.pack && kept.picks.length === items.length) Object.assign(quiz, { picks: kept.picks, secs: kept.secs, results: kept.results });
     } catch (e) { /* nothing kept */ }
+    /* DR-06: answers the server already recorded (another device, or a cleared phone) show as done. */
+    items.forEach((x, n) => { if (graded(x.saved) && !quiz.results[n]) { quiz.results[n] = x.saved; quiz.picks[n] = x.saved.firstSelectedIndex; } });
   }
   openPage('quiz');
 };
