@@ -222,6 +222,17 @@ applyTheme();render();
  * - Telegram: ready/expand, BackButton, theme and viewport events, keyboard focus (CG-12/13/14).
  * - Sensitive cache is dropped on any auth failure and after a long time hidden (CG-15).
  * Host supplies window.CG_CONNECT = {url, initData?, retryMs?, readMs?, writeMs?}. */
+/* A sheet date cell reaches the app as "Mon Jan 04 2027 00:00:00 GMT+0530 (...)". Show it plainly in IST; other text is left alone. */
+function niceDate(v) {
+  const s = String(v === undefined || v === null ? '' : v);
+  return s.replace(/(Sun|Mon|Tue|Wed|Thu|Fri|Sat) [A-Z][a-z]{2} \d\d \d{4} \d\d:\d\d:\d\d GMT[+-]\d{4}( \([^)]*\))?/g, raw => {
+    const d = new Date(raw);
+    if (isNaN(d)) return raw;
+    const part = o => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Asia/Kolkata' }, o)).format(d);
+    const time = part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return part({ day: 'numeric', month: 'short', year: 'numeric' }) + (time === '00:00' ? '' : ', ' + time);
+  });
+}
 const CGNet = (() => {
 'use strict';
 const cfg = window.CG_CONNECT || {};
@@ -1179,8 +1190,8 @@ Object.assign(wired, {
   doubtHistory: screen(title('ACADEMIC DOUBTS', 'My questions', 'As recorded by the server'), [DOUBTS], r => buttons(btn('New question', "openPage('doubtCompose')")) + ((r.doubts || []).length
     ? list(...r.doubts.map((d, i) => row('chat', txt(d.subject), txt(d.question), `openPage('doubtDetail','${i}')`, chip(doubtState(d), d.teacherReply ? 'good' : 'warn')))) : none('No questions yet', 'Questions you send to your teacher appear here.'))),
   doubtDetail: one('ACADEMIC QUESTION', 'Question', DOUBTS, r => at(r.doubts), d => title('ACADEMIC QUESTION', txt(d.subject), txt(d.id)) +
-    card(kv('Status', doubtState(d)) + kv('Asked', txt(d.askedAt)) + `<p>${txt(d.question)}</p>`) +
-    (d.teacherReply ? sec('Teacher reply') + card(`<p>${esc(d.teacherReply)}</p>${kv('Replied', txt(d.repliedAt))}`) : note('No reply yet.')) +
+    card(kv('Status', doubtState(d)) + kv('Asked', txt(niceDate(d.askedAt))) + `<p>${txt(d.question)}</p>`) +
+    (d.teacherReply ? sec('Teacher reply') + card(`<p>${esc(d.teacherReply)}</p>${kv('Replied', txt(niceDate(d.repliedAt)))}`) : note('No reply yet.')) +
     buttons(btn('My questions', "openPage('doubtHistory')", 'secondary')),
     () => title('ACADEMIC QUESTION', 'Question') + empty('Question unavailable', 'Return to your question history.', "openPage('doubtHistory')", 'My questions')),
   /* Homework is the written DPP set; marks are the assessment recorded against that set. No second engine. */

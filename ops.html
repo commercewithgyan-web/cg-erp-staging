@@ -324,6 +324,17 @@ setTheme('system');render();$('dialog').addEventListener('cancel',()=>pendingAct
  * - Telegram: ready/expand, BackButton, theme and viewport events, keyboard focus (CG-12/13/14).
  * - Sensitive cache is dropped on any auth failure and after a long time hidden (CG-15).
  * Host supplies window.CG_CONNECT = {url, initData?, retryMs?, readMs?, writeMs?}. */
+/* A sheet date cell reaches the app as "Mon Jan 04 2027 00:00:00 GMT+0530 (...)". Show it plainly in IST; other text is left alone. */
+function niceDate(v) {
+  const s = String(v === undefined || v === null ? '' : v);
+  return s.replace(/(Sun|Mon|Tue|Wed|Thu|Fri|Sat) [A-Z][a-z]{2} \d\d \d{4} \d\d:\d\d:\d\d GMT[+-]\d{4}( \([^)]*\))?/g, raw => {
+    const d = new Date(raw);
+    if (isNaN(d)) return raw;
+    const part = o => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Asia/Kolkata' }, o)).format(d);
+    const time = part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return part({ day: 'numeric', month: 'short', year: 'numeric' }) + (time === '00:00' ? '' : ', ' + time);
+  });
+}
 const CGNet = (() => {
 'use strict';
 const cfg = window.CG_CONNECT || {};
@@ -842,14 +853,16 @@ const statement = roll => ['getFeeStatement', { rollNo: roll }];
 const heldNote = x => x && x.integrity && x.integrity.verified === false ? notice(`UNVERIFIED: ${x.integrity.reason} Official figures and receipts are withheld.`) : '';
 const chainNote = c => c === 'VERIFIED' ? note('Ledger chain: VERIFIED.') : notice(`Ledger chain: ${c || 'UNAVAILABLE'}. Do not rely on these totals until reconciled.`);
 
+/* 'CLASS_CHANGE' or 'codeDefault' style keys, as words. */
+const plain = v => { const s = str(v).replace(/_/g, ' ').toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
 /* ---- review requests (proposals only) ---- */
 let openRequests = [];
 function history(reqs, cancel = true) {
   const items = reqs.requests || [];
   const offset = openRequests.length;
   openRequests = openRequests.concat(items);
-  return sec('Review history') + (items.length ? items.map((r, j) => card(kv(`${r.type} · ${r.rollNo || ''}`, r.status) +
-    `<p class="sub">${esc([r.from && 'From ' + r.from, r.to && 'To ' + r.to, r.reason].filter(Boolean).join(' · '))}</p>` +
+  return sec('Review history') + (items.length ? items.map((r, j) => card(kv([plain(r.type), r.rollNo].filter(Boolean).join(' · '), r.status) +
+    `<p class="sub">${esc([r.from && 'From ' + niceDate(r.from), r.to && 'To ' + niceDate(r.to), r.reason].filter(Boolean).join(' · '))}</p>` +
     (cancel && r.status === 'PendingReview' ? actions(btn('Cancel proposal', `cgCancel(${offset + j})`, 'secondary')) : ''))).join('') : empty('No requests on the server.'));
 }
 window.cgCancel = i => {
@@ -1344,7 +1357,7 @@ views.O21 = () => withData(heading('Issue and request review', 'Decisions never 
     (x.status === 'RESOLVED' ? kv('Resolution', x.resolutionNote) : input('issueOwner', 'Assigned to', 'text', '', x.assignedTo || '') + text('issueNote', 'Resolution / next action') +
       actions(btn('Mark in progress', "cgIssueSave('IN_PROGRESS')", 'secondary'), btn('Resolve issue', "cgIssueSave('RESOLVED')"))) + actions(btn('Choose another issue', "cgClear('issue')", 'secondary')))
     : sec('Choose an issue') + rows(ui.issues, (i, n) => row('alert', `${i.category} · ${i.rollNo}`, `${i.status} · ${i.description}`, `cgIssue(${n})`))) +
-    sec('Requests waiting for review') + (queue.length ? queue.map((r, i) => card(kv(`${r.type} · ${r.rollNo || ''}`, r.id) + `<p class="sub">${esc([r.from && 'From ' + r.from, r.to && 'To ' + r.to, r.reason].filter(Boolean).join(' · '))}</p>` +
+    sec('Requests waiting for review') + (queue.length ? queue.map((r, i) => card(kv([plain(r.type), r.rollNo].filter(Boolean).join(' · '), r.id) + `<p class="sub">${esc([r.from && 'From ' + niceDate(r.from), r.to && 'To ' + niceDate(r.to), r.reason].filter(Boolean).join(' · '))}</p>` +
       table(['Detail', 'Value'], Object.entries(r.details || {}).map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : v])) + input('decisionNote_' + i, 'Decision note') +
       actions(btn('Approve request', `cgDecide(${i},'Approved')`), btn('Reject request', `cgDecide(${i},'Rejected')`, 'secondary')))).join('') : empty('No pending requests.')) +
     note('Approval records the decision only. Money, marks, attendance and timetable changes need their own authorized action.');
@@ -1381,7 +1394,9 @@ views.O23 = () => withData(heading('System settings', 'Owner and admin only'), [
   sec('Application settings') + table(['Key', 'Value'], Object.entries(c.config || {}).map(([k, v]) => [k, /token|secret|key|password/i.test(k) ? 'Hidden' : v])));
 
 views.O24 = () => withData(heading('Versioned policies', 'Effective date and reason are required. Old versions never change.'), [['getConfigStatus', {}], ['getConfigConflicts', {}]], (s, conflicts) =>
-  ((conflicts.items || []).length ? notice(`${conflicts.items.length} configuration conflict(s): ` + conflicts.items.map(x => typeof x === 'string' ? x : x.key || x.code || JSON.stringify(x)).join(', ')) : note('No conflicts reported for ' + s.onDate + '.')) +
+  ((conflicts.items || []).length ? notice(`${conflicts.items.length} legacy fee value(s) compared with current settings`) +
+    table(['Setting', 'Default', 'In sheet', 'Managed in', 'State', 'Owner check'], conflicts.items.map(x => [plain(x.legacyKey), x.codeDefault, x.sheetValue === null || x.sheetValue === undefined ? 'Not set' : x.sheetValue,
+      x.chosenWriter === 'NONE' ? 'Not managed' : x.chosenWriter, plain(x.versionedState), x.ownerConfirmationRequired ? 'Needed' : 'No'])) : note('No conflicts reported for ' + s.onDate + '.')) +
   (s.domains || []).map(d => sec(`${d.id} · ${d.writer}`) + table(['Setting', 'State', 'Version', 'Effective'], (d.keys || []).map(k => [k.key, k.state, k.versionId, k.effectiveFrom]))).join('') +
   actions(goBtn('Edit settings', 'O37', 'primary'), goBtn('Fee policy drafts', 'O35')) + notice('Financial and AI activation stay gated. A configuration version cannot turn them on.'));
 
@@ -1542,7 +1557,7 @@ views.O26 = () => withData(heading('Roles and feature gates', 'The server enforc
 
 views.O27 = () => withData(heading('Monitoring and audit', 'Live server health and audit log'), [['getSystemHealth', {}], ['getAuditLog', { limit: 50 }]], (h, a) => {
   const logs = a.logs || [], cols = logs.length ? Object.keys(logs[0]).slice(0, 5) : [];
-  return card(kv('Environment', h.environment || '—') + kv('Checked', h.timestamp || '—') + Object.entries(h.bindings || {}).map(([k, v]) => kv(k, typeof v === 'object' ? JSON.stringify(v) : v === true ? 'Connected' : v === false ? 'Not connected' : v)).join('')) +
+  return card(kv('Environment', h.environment || '—') + kv('Checked', h.timestamp || '—') + Object.entries(h.bindings || {}).map(([k, v]) => kv(plain(k), (v && typeof v === 'object' ? v.ok : v) === true ? 'Connected' : 'Not connected')).join('')) +
     actions(btn('Check again', 'cgRefresh()', 'secondary')) + sec('Recent audit entries') + table(cols, logs.map(x => cols.map(c => typeof x[c] === 'object' ? JSON.stringify(x[c]) : x[c])));
 });
 

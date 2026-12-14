@@ -140,6 +140,17 @@ setTheme('system');render();$('dialog').addEventListener('cancel',()=>pendingAct
  * - Telegram: ready/expand, BackButton, theme and viewport events, keyboard focus (CG-12/13/14).
  * - Sensitive cache is dropped on any auth failure and after a long time hidden (CG-15).
  * Host supplies window.CG_CONNECT = {url, initData?, retryMs?, readMs?, writeMs?}. */
+/* A sheet date cell reaches the app as "Mon Jan 04 2027 00:00:00 GMT+0530 (...)". Show it plainly in IST; other text is left alone. */
+function niceDate(v) {
+  const s = String(v === undefined || v === null ? '' : v);
+  return s.replace(/(Sun|Mon|Tue|Wed|Thu|Fri|Sat) [A-Z][a-z]{2} \d\d \d{4} \d\d:\d\d:\d\d GMT[+-]\d{4}( \([^)]*\))?/g, raw => {
+    const d = new Date(raw);
+    if (isNaN(d)) return raw;
+    const part = o => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Asia/Kolkata' }, o)).format(d);
+    const time = part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return part({ day: 'numeric', month: 'short', year: 'numeric' }) + (time === '00:00' ? '' : ', ' + time);
+  });
+}
 const CGNet = (() => {
 'use strict';
 const cfg = window.CG_CONNECT || {};
@@ -872,7 +883,7 @@ window.cgMarks = () => {
 
 views.T11 = () => withData(heading('Academic doubts', 'Questions students sent to a teacher'), [['getDoubtQueue', {}]], res => {
   const all = res.doubts || [], open = all.filter(d => !d.teacherReply), answered = all.filter(d => d.teacherReply);
-  const show = (d, more = '') => card(`<div class="split"><h2>${esc(d.studentName || 'Student')}</h2>${pill(d.teacherReply ? 'Replied' : 'Waiting')}</div><p class="sub">${esc(d.subject)} · ${esc(d.askedAt)} · ${esc(d.id)}</p><p>${esc(d.question)}</p>` +
+  const show = (d, more = '') => card(`<div class="split"><h2>${esc(d.studentName || 'Student')}</h2>${pill(d.teacherReply ? 'Replied' : 'Waiting')}</div><p class="sub">${esc(d.subject)} · ${esc(niceDate(d.askedAt))} · ${esc(d.id)}</p><p>${esc(d.question)}</p>` +
     (d.teacherReply ? `<p><b>Reply:</b> ${esc(d.teacherReply)}</p>` : more));
   ui.doubts = open;
   /* The box is named after the doubt, so a typed draft can never move to another student's question. */
@@ -964,7 +975,7 @@ views.T15 = () => heading('More', 'Secondary daily tasks') +
 function requestList(res) {
   const rows = (res.requests || []).slice(0, 20);
   return sec('Requests') + (rows.length ? rows.map(x => card(`<div class="split"><h3>${esc(x.id)}</h3>${pill(x.status)}</div>` +
-    `<p>${x.rollNo ? esc(x.rollNo) + ' · ' : ''}${x.from ? esc(x.from) + ' → ' : ''}${esc(x.to)}</p><p class="sub">${esc(x.reason)}${x.decisionNote ? ' · ' + esc(x.decisionNote) : ''}</p>`)).join('')
+    `<p>${x.rollNo ? esc(x.rollNo) + ' · ' : ''}${x.from ? esc(niceDate(x.from)) + ' → ' : ''}${esc(niceDate(x.to))}</p><p class="sub">${esc(x.reason)}${x.decisionNote ? ' · ' + esc(x.decisionNote) : ''}</p>`)).join('')
     : blank('No requests', 'Requests you send appear here.'));
 }
 const submit = (payload, body) => write({ title: 'Submit request', body, action: 'submitStaffRequest', payload,
