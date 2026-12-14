@@ -259,6 +259,7 @@ const KINDS = {
   AUTH_INVALID:    ['We could not verify your identity', 'Close this app and open it again from the bot. If it keeps happening, report it to the institute.', false],
   SESSION_EXPIRED: ['Your session has expired', 'For your safety, sessions end after a while. Close this app and open it again from the bot.', false],
   NOT_REGISTERED:  ['This account is not registered', 'Your Telegram account is not linked to an enrolled student or staff member yet. Ask the institute for a link code.', false],
+  NOT_LINKED:      ['No student linked', 'This Telegram account is not linked to a student yet. Use your link code, or contact the office.', false],
   IDENTITY_CONFLICT: ['This account needs the institute', 'More than one record matches this Telegram account. The institute must fix it before you continue.', false],
   FORBIDDEN:       ['Not available for this account', 'Your role does not include this screen or action.', false],
   PILOT_EXCLUDED:  ['Not in the pilot group yet', 'This part of the app is being tried with a small group first. Nothing is needed from you.', false],
@@ -276,6 +277,7 @@ const RULES = [
   [/MISSING_INIT_DATA|MISSING_HASH|MISSING_AUTH_DATE|INVALID_HMAC|USER_PAYLOAD_MISSING|UNTRUSTED_SYNTHETIC|INVALID_TOKEN|MALFORMED_TOKEN|AUTH_FAILED/, 'AUTH_INVALID'],
   [/IDENTITY_CONFLICT/, 'IDENTITY_CONFLICT'],
   [/STUDENT_NOT_FOUND|NOT_REGISTERED|TRIAL_EXPIRED|UNREGISTERED/, 'NOT_REGISTERED'],
+  [/Canonical student enrollment not found/, 'NOT_LINKED'],
   [/PILOT_NOT_ENROLLED/, 'PILOT_EXCLUDED'],
   [/FEATURE_NOT_ACTIVE|FEATURE_DISABLED_IN_PILOT/, 'FEATURE_OFF'],
   [/MAINTENANCE_MODE/, 'MAINTENANCE'],
@@ -313,7 +315,7 @@ class CGError extends Error {
 function classify(raw, body) {
   const s = String(raw || '');
   if (body && body.maintenanceMode) return new CGError('MAINTENANCE', s, body);
-  if (body && body.requiresClaimCode) return new CGError('REFUSED', 'This Telegram account is not linked to a student yet. Use your link code.', body);
+  if (body && body.requiresClaimCode) return new CGError('NOT_LINKED', s, body);
   for (const [re, kind] of RULES) if (re.test(s) || (body && typeof body.code === 'string' && re.test(body.code))) return new CGError(kind, s, body);
   return new CGError('REFUSED', s, body);
 }
@@ -482,6 +484,52 @@ return { skeleton, used, stale, needsRedraw, TTL_MS, CGError, classify, create, 
  * heading is suppressed; buttons and inputs keep their :focus-visible ring. */
 (function () { try { const s = document.createElement('style'); s.textContent = 'h1[tabindex="-1"]:focus{outline:none}'; document.head.appendChild(s); } catch (e) {} })();
 </script><script>
+/* Shows a class note inside the app. The Telegram phone WebView cannot download an in-memory file
+ * link, so a PDF is drawn on the page instead. Nothing is stored or gets an address. */
+const CGNoteViewer = (() => {
+  const MAX_PAGES = 40, WIDTH = 1200;
+  const canSave = platform => !/^(android|ios)$/.test(platform || '');
+
+  async function pages(lib, data, doc) {
+    const task = lib.getDocument({ data });
+    try {
+      const pdf = await task.promise, out = [];
+      for (let n = 1; n <= Math.min(pdf.numPages, MAX_PAGES); n++) {
+        const page = await pdf.getPage(n);
+        const viewport = page.getViewport({ scale: WIDTH / page.getViewport({ scale: 1 }).width });
+        const canvas = doc.createElement('canvas');
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport }).promise;
+        out.push(canvas.toDataURL('image/jpeg', 0.85));
+      }
+      return { pages: out, total: pdf.numPages };
+    } finally {
+      await task.destroy();
+    }
+  }
+
+  const picture = (src, label) => `<div style="overflow:auto"><img src="${src}" alt="${label}" style="width:100%;display:block;margin:0 0 8px" onclick="this.style.width=this.style.width==='250%'?'100%':'250%'"></div>`;
+
+  function html(f, title, esc, platform) {
+    const shown = f.pages || (/^image\//.test(f.type) ? [f.url] : []);
+    return (shown.length ? '<p class="sub">Tap a page to enlarge it.</p>' : '') +
+      shown.map((src, i) => picture(src, esc(title) + ' page ' + (i + 1))).join('') +
+      (f.total > shown.length ? `<p class="note">Showing the first ${shown.length} of ${f.total} pages.</p>` : '') +
+      (canSave(platform) ? `<p><a class="link" href="${f.url}" download="${esc(f.name)}" target="_blank" rel="noopener">Save ${esc(f.name)}</a></p>` : '');
+  }
+
+  /* The PDF reader sits beside the page and is loaded only when a student opens a PDF. */
+  async function read(data, doc) {
+    const lib = await import(new URL('vendor/pdf.min.js', doc.baseURI).href);
+    lib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.js', doc.baseURI).href;
+    return pages(lib, data, doc);
+  }
+
+  return { pages, read, html };
+})();
+if (typeof module !== 'undefined') module.exports = CGNoteViewer;
+</script><script>
 /* CG ERP T80: connects the approved Student V4 screens to the existing ERP backend.
  * Rules: only server data is rendered; every screen without a verified contract says so and
  * performs nothing; no synthetic prototype page stays reachable; no default backend URL.
@@ -546,7 +594,7 @@ function withData(head, wants, draw) {
     const boot = bad === cache.get('boot') && !e.gated;
     const heading = ['REFUSED', 'UNKNOWN'].includes(e.kind) ? 'Could not load this screen' : e.title;
     return (head || title('', e.title)) + empty(heading, esc(e.message) + (e.ref ? `<br><span class="tiny">Reference ${esc(e.ref)}</span>` : ''), e.retry ? 'cgRetry()' : '') +
-      (boot && ['REFUSED', 'NOT_REGISTERED', 'FORBIDDEN'].includes(e.kind) ? buttons(btn('Link student account', "openPage('claimPreview')", 'secondary')) : '');
+      (boot && ['REFUSED', 'NOT_LINKED', 'NOT_REGISTERED', 'FORBIDDEN'].includes(e.kind) ? buttons(btn('Link student account', "openPage('claimPreview')", 'secondary')) : '');
   }
   const slow = wants.some(w => { const e = cache.get(w[0]); return e && !('value' in e) && Date.now() - e.t0 > 6000; });
   if (got.some(g => !g)) return head + CGNet.skeleton(slow);
@@ -567,7 +615,7 @@ const nav = (icon, head, sub, route, a = '') => row(icon, head, sub, `openPage('
 /* Runs a screen once the verified student record is known. */
 function asStudent(head, draw) {
   return withData(head, [BOOT], b => b.bound && b.student ? draw(b.student, b)
-    : none('No linked student record', 'This Telegram account is not linked to a student. Contact the office.') +
+    : none('No student linked', 'This Telegram account is not linked to a student yet. Use your link code, or contact the office.') +
       buttons(btn('Link student account', "openPage('claimPreview')")));
 }
 
@@ -622,22 +670,23 @@ const RESOURCES = ['resources', 'getResourceCatalogue'];
 /* Class notes have no address (owner decision 14 Dec 2026): the server hands over the file, which is
  * held in memory for this visit only. */
 const files = new Map(); // note reference -> {busy} | {error} | {name, type, url}
-const fileUrl = (base64, type) => URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], { type }));
+const fileBytes = base64 => Uint8Array.from(atob(base64), c => c.charCodeAt(0));
 window.cgOpenNote = async () => {
   const r = (cache.get('resources') || {}).value, x = r && /^\d+$/.test(arg) && catalogue(r)[Number(arg)];
   if (!x || !x.ref || (files.get(x.ref) || {}).busy) return;
   files.set(x.ref, { busy: true }); render(false);
   try {
     const f = await call('getClassNoteFile', { noteRef: x.ref });
-    files.set(x.ref, { name: f.name, type: f.mimeType, url: fileUrl(f.base64, f.mimeType) });
+    const bytes = fileBytes(f.base64), file = { name: f.name, type: f.mimeType, url: URL.createObjectURL(new Blob([bytes], { type: f.mimeType })) };
+    if (f.mimeType === 'application/pdf') Object.assign(file, await CGNoteViewer.read(bytes, document));
+    files.set(x.ref, file);
   } catch (e) { files.set(x.ref, { error: CGNet.asError(e).message }); }
   render(false);
 };
 const noteView = x => {
   const f = files.get(x.ref) || {};
   if (f.busy) return '<p class="sub">Opening the file…</p>';
-  if (f.url) return (/^image\//.test(f.type) ? `<img src="${f.url}" alt="${esc(x.head)}" style="max-width:100%">` : '') +
-    `<p><a class="link" href="${f.url}" download="${esc(f.name)}" target="_blank" rel="noopener">Save ${esc(f.name)}</a></p>`;
+  if (f.url) return CGNoteViewer.html(f, x.head, esc, (((window.Telegram || {}).WebApp) || {}).platform);
   return (f.error ? `<p class="note" role="alert">Not opened: ${esc(f.error)}</p>` : '') + buttons(btn('Open class note', 'cgOpenNote()'));
 };
 

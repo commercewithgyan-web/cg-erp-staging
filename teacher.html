@@ -177,6 +177,7 @@ const KINDS = {
   AUTH_INVALID:    ['We could not verify your identity', 'Close this app and open it again from the bot. If it keeps happening, report it to the institute.', false],
   SESSION_EXPIRED: ['Your session has expired', 'For your safety, sessions end after a while. Close this app and open it again from the bot.', false],
   NOT_REGISTERED:  ['This account is not registered', 'Your Telegram account is not linked to an enrolled student or staff member yet. Ask the institute for a link code.', false],
+  NOT_LINKED:      ['No student linked', 'This Telegram account is not linked to a student yet. Use your link code, or contact the office.', false],
   IDENTITY_CONFLICT: ['This account needs the institute', 'More than one record matches this Telegram account. The institute must fix it before you continue.', false],
   FORBIDDEN:       ['Not available for this account', 'Your role does not include this screen or action.', false],
   PILOT_EXCLUDED:  ['Not in the pilot group yet', 'This part of the app is being tried with a small group first. Nothing is needed from you.', false],
@@ -194,6 +195,7 @@ const RULES = [
   [/MISSING_INIT_DATA|MISSING_HASH|MISSING_AUTH_DATE|INVALID_HMAC|USER_PAYLOAD_MISSING|UNTRUSTED_SYNTHETIC|INVALID_TOKEN|MALFORMED_TOKEN|AUTH_FAILED/, 'AUTH_INVALID'],
   [/IDENTITY_CONFLICT/, 'IDENTITY_CONFLICT'],
   [/STUDENT_NOT_FOUND|NOT_REGISTERED|TRIAL_EXPIRED|UNREGISTERED/, 'NOT_REGISTERED'],
+  [/Canonical student enrollment not found/, 'NOT_LINKED'],
   [/PILOT_NOT_ENROLLED/, 'PILOT_EXCLUDED'],
   [/FEATURE_NOT_ACTIVE|FEATURE_DISABLED_IN_PILOT/, 'FEATURE_OFF'],
   [/MAINTENANCE_MODE/, 'MAINTENANCE'],
@@ -231,7 +233,7 @@ class CGError extends Error {
 function classify(raw, body) {
   const s = String(raw || '');
   if (body && body.maintenanceMode) return new CGError('MAINTENANCE', s, body);
-  if (body && body.requiresClaimCode) return new CGError('REFUSED', 'This Telegram account is not linked to a student yet. Use your link code.', body);
+  if (body && body.requiresClaimCode) return new CGError('NOT_LINKED', s, body);
   for (const [re, kind] of RULES) if (re.test(s) || (body && typeof body.code === 'string' && re.test(body.code))) return new CGError(kind, s, body);
   return new CGError('REFUSED', s, body);
 }
