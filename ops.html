@@ -782,6 +782,8 @@ const rupees = id => /^\d+(\.\d{1,2})?$/.test(val(id)) ? Number(val(id)) : NaN;
 /* ---- shared pieces ---- */
 const form = s => `<div class="formarea">${card(s)}</div>`;
 const gated = label => btn(label, '', 'secondary', true);
+/* The approved desktop layout: two columns, stacked on a phone. */
+const cols = (left, right) => `<div class="deskgrid"><div style="min-width:0">${left}</div><div style="min-width:0">${right}</div></div>`;
 const table = (heads, rows) => rows.length ? card(`<div class="tablewrap"><table class="table"><thead><tr>${heads.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>` +
   rows.map(r => `<tr>${r.map(c => `<td>${esc(str(c))}</td>`).join('')}</tr>`).join('') + '</tbody></table></div>') : empty('No records from the server.');
 const finder = () => `<div class="toolbar"><input aria-label="Search this list" placeholder="Search" value="${esc(ui.find)}" oninput="cgFind(this.value)"></div>`;
@@ -855,6 +857,19 @@ const chainNote = c => c === 'VERIFIED' ? note('Ledger chain: VERIFIED.') : noti
 
 /* 'CLASS_CHANGE' or 'codeDefault' style keys, as words. */
 const plain = v => { const s = str(v).replace(/_/g, ' ').toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
+/* Server codes and field names as staff read them. Labels only: the value sent stays the code. */
+const WORD = { lateFeeBp: 'Late fee (basis points)', maxTotalBp: 'Max total (basis points)', CG_ANDROID_APP: 'CG Android app', YOUTUBE_UNLISTED: 'YouTube unlisted' };
+const words = v => WORD[str(v)] || plain(str(v).replace(/([a-z0-9])([A-Z])/g, '$1 $2'));
+/* The same for codes sitting inside a longer text. */
+const inWords = v => str(v).replace(/\b[A-Z][A-Z0-9]*(_[A-Z0-9]+)+\b/g, words);
+/* A saved setting as a short sentence instead of its JSON. Only field names (camelCase) are reworded;
+ * names the institute chose (classes, roles) stay as written. */
+function readable(json) {
+  let v; try { v = JSON.parse(json); } catch (e) { return str(json); }
+  const show = x => Array.isArray(x) ? x.map(show).join(', ') : x && typeof x === 'object'
+    ? Object.entries(x).map(([k, y]) => `${/[a-z][A-Z]/.test(k) ? words(k) : k}: ${show(y)}`).join('; ') : str(x);
+  return show(v);
+}
 /* ---- review requests (proposals only) ---- */
 let openRequests = [];
 function history(reqs, cancel = true) {
@@ -885,14 +900,14 @@ views.O01 = () => withData(heading('Admissions', 'Inquiry → demo → enrollmen
   const items = ui.leads = all.filter(F[chosen]);
   const chip = l => pill(str(l.Conversion_Status), F.Ready(l) || F.Admitted(l) ? 'good' : '');
   return `<div class="summary">${grid(stat('Open inquiries', all.filter(open).length), stat('Ready', all.filter(F.Ready).length), stat('Admitted', all.filter(F.Admitted).length))}</div>` +
-    sec('Inquiry pipeline') + `<div class="toolbar"><input aria-label="Search inquiries" placeholder="Search name, class or inquiry ID" value="${esc(ui.find)}" oninput="cgFind(this.value)">${goBtn('+ New inquiry', 'O02', 'primary')}</div>` +
+    cols(sec('Inquiry pipeline') + `<div class="toolbar"><input aria-label="Search inquiries" placeholder="Search name, class or inquiry ID" value="${esc(ui.find)}" oninput="cgFind(this.value)">${goBtn('+ New inquiry', 'O02', 'primary')}</div>` +
     filters(Object.keys(F), chosen, 'cgLeadFilter') +
     (items.length ? `<div class="found">${list(...items.slice(0, 200).map((l, i) => row('users', leadTitle(l), leadSub(l), `cgOpenLead(${i})`, chip(l))))}</div>` +
-      (items.length > 200 ? note(`Showing 200 of ${items.length}.`) : '') : empty('No inquiries in this stage.')) + sec('Operations') +
+      (items.length > 200 ? note(`Showing 200 of ${items.length}.`) : '') : empty('No inquiries in this stage.')), sec('Operations') +
     list(row('users', 'Batches and enrollment', 'Capacity, transfer, lifecycle', "openPage('O09')"),
       row('file', 'Enrollment and lifecycle', 'Promotion, completion, withdrawal review', "openPage('O10')"),
       row('chat', 'Telegram activation', 'Claim codes', "openPage('O08')")) +
-    sec('Access lifecycle') + list(row('calendar', 'App trial', 'Review request only', "openPage('O30')"));
+    sec('Access lifecycle') + list(row('calendar', 'App trial', 'Review request only', "openPage('O30')")));
 });
 
 views.O02 = () => withData(heading('New inquiry', 'Essential fields first. Possible duplicates are shown before saving.'), [['getIntakeOptions', {}]], o => {
@@ -953,18 +968,18 @@ window.cgFollow = () => {
 const DEMO_ACTIONS = ['REQUEST', 'SCHEDULE', 'RESCHEDULE', 'ATTENDED', 'MISSED', 'COMPLETE', 'FEEDBACK', 'NOT_REQUIRED', 'DECLINE'];
 views.O05 = () => onLead('Demo', 'Physical demo. Separate from the app trial.', ['getDemoHistory'], (l, demo) => {
   const visits = demo.visits || [];
-  return form(choose('demoAction', 'Demo event', DEMO_ACTIONS) +
+  return form(choose('demoAction', 'Demo event', DEMO_ACTIONS.map(a => [a, words(a)])) +
     pick('demoVisit', 'Visit (for attendance, reschedule, feedback)', [['', 'No visit'], ...visits.map(v => [str(v.visitId), `${v.status} · ${v.scheduledAt || ''} · ${v.subject || ''}`])]) +
     input('demoAt', 'Date and time (IST)', 'datetime-local') + input('demoSubject', 'Subject') + input('demoBatch', 'Batch') +
     text('demoFeedback', 'Feedback') + input('demoObserver', 'Observer') + input('demoFollow', 'Next follow-up (IST)', 'datetime-local') + input('demoReason', 'Reason') +
-    actions(btn('Save demo event', 'cgDemo()'))) + sec('Visits') + table(['Visit', 'Status', 'Scheduled (UTC)', 'Subject'], visits.map(v => [v.visitId, v.status, v.scheduledAt, v.subject])) +
+    actions(btn('Save demo event', 'cgDemo()'))) + sec('Visits') + table(['Visit', 'Status', 'Scheduled (UTC)', 'Subject'], visits.map(v => [v.visitId, words(v.status), v.scheduledAt, v.subject])) +
     note(`Days attended: ${demo.daysAttended || 0}. A demo pays no referral reward.`);
 });
 window.cgDemo = () => {
   if (!need([['demoAction', 'A demo event']])) return;
   const action = val('demoAction');
   if (['SCHEDULE', 'RESCHEDULE'].includes(action) && !need([['demoAt', 'A date and time']])) return;
-  send({ title: 'Save this demo event?', body: `${action}. No message is sent.`, action: 'updateDemoStatus',
+  send({ title: 'Save this demo event?', body: `${words(action)}. No message is sent.`, action: 'updateDemoStatus',
     payload: { enquiryId: ui.lead, action, visitId: val('demoVisit'), scheduledAt: utc('demoAt'), subject: val('demoSubject'), batchId: val('demoBatch'),
       feedback: val('demoFeedback'), observer: val('demoObserver'), followUpAt: utc('demoFollow'), reason: val('demoReason') },
     done: r => `Saved. Demo: ${r.demoStatus || '—'} · Inquiry: ${r.leadStatus || '—'}` });
@@ -997,7 +1012,7 @@ const admOf = () => ui.adm[ui.lead] || (ui.adm[ui.lead] = { step: 0 });
 views.O07 = () => onLead('Admission wizard', 'The server checks every step again at commit', ['getAdmissionOptions'], (l, opts) => {
   const a = admOf(), step = a.step;
   const head = `<p class="sub">Step ${step + 1} of 4 · ${STEPS[step]}</p><div class="steps">${[0, 1, 2, 3].map(i => `<span class="${i <= step ? 'done' : ''}"></span>`).join('')}</div>` +
-    (opts.status !== 'ADMISSION_CONFIRMED' && opts.status !== 'ADMITTED' ? notice(`The server accepts an admission only at stage ADMISSION_CONFIRMED. Current stage: ${opts.status}. Record it in Follow-up first.`) : '');
+    (opts.status !== 'ADMISSION_CONFIRMED' && opts.status !== 'ADMITTED' ? notice(`The server accepts an admission only at stage ${words('ADMISSION_CONFIRMED')}. Current stage: ${words(opts.status)}. Record it in Follow-up first.`) : '');
   let body;
   if (step === 0) body = input('adName', 'Verified student name', 'text', '', a.name === undefined ? str(l.Student_Name) : a.name) +
     input('adDob', 'Date of birth', 'date', '', a.dob || '') + input('adGender', 'Gender', 'text', '', a.gender || '') + input('adEmail', 'Parent email', 'email', '', a.email || '') +
@@ -1084,9 +1099,9 @@ views.O09 = () => withData(heading('Batches and enrollment', 'Capacity is enforc
 
 views.O32 = () => onStudent('Batch transfer', 'Effective today. Permanent ID and roll stay.', [], (s, crm) => {
   const others = [...new Set((crm.students || []).map(x => str(x.Batch_ID)).filter(b => b && b !== str(s.Batch_ID)))];
-  return form(kv('Permanent student ID', s.Student_ID || 'Missing') + kv('Roll', s.Roll_No) + kv('Current batch', s.Batch_ID || '—') + kv('Effective date', todayIST()) +
+  return cols(card(kv('Permanent student ID', s.Student_ID || 'Missing') + kv('Roll', s.Roll_No) + kv('Current batch', s.Batch_ID || '—') + kv('Effective date', todayIST())), form(
     input('trBatch', 'Destination batch ID', 'text', `list="trList"`) + `<datalist id="trList">${others.map(b => `<option value="${esc(b)}">`).join('')}</datalist>` +
-    input('trReason', 'Reason') + (ui.resume['tr:' + ui.roll] ? notice('An earlier transfer is unfinished and will be resumed.') : '') + actions(btn('Review transfer', 'cgTransfer()')));
+    input('trReason', 'Reason') + (ui.resume['tr:' + ui.roll] ? notice('An earlier transfer is unfinished and will be resumed.') : '') + actions(btn('Review transfer', 'cgTransfer()'))));
 });
 window.cgTransfer = () => {
   const s = ui.students.find(x => str(x.Roll_No) === ui.roll), key = 'tr:' + ui.roll;
@@ -1109,11 +1124,11 @@ views.O10 = () => onStudent('Student lifecycle', 'Promotion, re-enrolment, compl
       (active && cls === '11' ? actions(btn('Promote', "cgPromote('12')"))
         : active && cls === '12' ? actions(btn('Complete course', 'cgComplete()'))
           : choose('lifeClass', 'Class for re-enrolment', ['11', '12']) + actions(btn('Re-enroll', "cgPromote('')"))));
-    return move + note('Graduated and withdrawn are distinct. Academic completion does not clear fees or release cash.') + sec('Withdrawal settlement review') +
+    return cols(move + note('Graduated and withdrawn are distinct. Academic completion does not clear fees or release cash.') + history(reqs), sec('Withdrawal settlement review') +
       form(input('wdEnrollment', 'Enrollment ID') + input('wdDue', 'Assessed outstanding payable (₹)', 'number', 'min="0" step="0.01"') + input('wdAdvance', 'Unapplied advance (₹)', 'number', 'min="0" step="0.01"') +
         choose('wdMode', 'Advance disposition', ['No unused advance', 'Refund review', 'Credit review']) + input('wdRef', 'Unique evidence reference') + text('wdReason', 'Reason') +
         actions(btn('Review settlement', 'cgWithdraw()'), gated('Activate settlement (gated)'))) +
-      note('No automatic cash settlement. Original entries and paid access are preserved.') + history(reqs);
+      note('No automatic cash settlement. Original entries and paid access are preserved.'));
   });
 window.cgPromote = to => {
   const newClass = to || val('lifeClass');
@@ -1149,11 +1164,11 @@ const CORRECTIONS = { 'Refund money': 'a cash receipt', 'Reverse money allocatio
   'Refund unused advance': 'an advance', 'Reverse waiver': 'a waiver', 'New tuition waiver': 'a due' };
 views.O13 = () => onFee('Financial correction', 'Original receipt retained. A separate linked review is created.', [statement, () => REQUESTS('FINANCE_CORRECTION')], (s, reqs) => {
   openRequests = [];
-  return heldNote(s) + form(choose('cfType', 'Correction type', Object.keys(CORRECTIONS), '', 'render(false)') + input('cfOrigin', `Original reference (${CORRECTIONS[q('cfType')] || 'choose the type'})`) +
+  return heldNote(s) + cols(form(choose('cfType', 'Correction type', Object.keys(CORRECTIONS), '', 'render(false)') + input('cfOrigin', `Original reference (${CORRECTIONS[q('cfType')] || 'choose the type'})`) +
     input('cfDescription', 'Description') + input('cfAmount', 'Amount (₹)', 'number', 'min="0.01" step="0.01"') + input('cfReference', 'Unique evidence reference') + text('cfReason', 'Reason and evidence') +
     actions(btn('Review linked correction', 'cgCorrection()'), gated('Post correction (gated)'))) +
     sec('Receipts on this account') + table(['Receipt', 'Date', 'Amount'], (s.receipts || []).map(r => [r.receiptId, r.date, money(r.amountINR)])) +
-    note('No receipt is replaced and no money or coin is posted.') + history({ requests: (reqs.requests || []).filter(r => r.rollNo === ui.feeRoll) });
+    note('No receipt is replaced and no money or coin is posted.'), history({ requests: (reqs.requests || []).filter(r => r.rollNo === ui.feeRoll) }));
 });
 window.cgCorrection = () => {
   if (!need([['cfType', 'Correction type'], ['cfOrigin', 'Original reference'], ['cfReference', 'Evidence reference'], ['cfReason', 'Reason']])) return;
@@ -1163,10 +1178,10 @@ window.cgCorrection = () => {
 };
 views.O31 = () => onFee('Payment allocation review', 'Partial payment or unapplied advance. No posting.', [statement, () => REQUESTS('PAYMENT_ALLOCATION_REVIEW')], (s, reqs) => {
   openRequests = [];
-  return heldNote(s) + card(kv('Outstanding', money(s.outstandingINR)) + kv('Advance held', money(s.advanceINR))) +
+  return heldNote(s) + cols(card(kv('Outstanding', money(s.outstandingINR)) + kv('Advance held', money(s.advanceINR))) +
     form(input('payTotal', 'Money received (₹)', 'number', 'min="0.01" step="0.01"') + choose('payMode', 'Mode', ['Cash', 'UPI']) + input('payApplied', 'Apply to dues (₹)', 'number', 'min="0" step="0.01"') +
       input('payAdvance', 'Keep as advance (₹)', 'number', 'min="0" step="0.01"') + input('payRef', 'Unique evidence reference') + text('payReason', 'Reason') +
-      actions(btn('Review allocation', 'cgAllocate()'), gated('Post payment (gated)'))) + history({ requests: (reqs.requests || []).filter(r => r.rollNo === ui.feeRoll) });
+      actions(btn('Review allocation', 'cgAllocate()'), gated('Post payment (gated)'))), history({ requests: (reqs.requests || []).filter(r => r.rollNo === ui.feeRoll) }));
 });
 window.cgAllocate = () => {
   if (!need([['payMode', 'Mode'], ['payRef', 'Evidence reference'], ['payReason', 'Reason']])) return;
@@ -1220,12 +1235,16 @@ views.O34 = () => withData(heading('Referral review queue', 'The server decides 
   const states = [...new Set(['Captured', 'Verified', 'Coins Credited', ...(queue.claims || []).map(c => str(c.status))])].filter(s => /^[A-Za-z0-9 _-]+$/.test(s));
   return filters(['All', ...states], filter, 'cgClaimStatus') +
     (ui.claim ? actions(btn('Show all claims', "cgClear('claim')", 'secondary')) : '') +
-    (claims.length ? claims.map((c, i) => card(kv(c.referralId, c.status) + kv('Referrer → referred', `${c.referrerRollNo || '—'} → ${c.referredRollNo || '—'}`) + kv('Policy', c.policyVersion || '—') +
+    (claims.length ? (() => {
+      const i = claims[ui.pick] ? ui.pick : 0, c = claims[i];
+      return cols(list(...claims.map((x, j) => row('users', x.referralId, [x.status, x.statusReason].filter(Boolean).join(': '), `cgPick(${j})`, j === i ? pill('Selected') : ''))), card(kv(c.referralId, c.status) + kv('Referrer → referred', `${c.referrerRollNo || '—'} → ${c.referredRollNo || '—'}`) + kv('Policy', c.policyVersion || '—') +
       `<p class="sub">${esc(c.statusReason || '')}</p>` + input('claimReason_' + i, 'Reason') +
       actions(...(c.status === 'Coins Credited' ? [btn('Review reversal', `cgClaim(${i},'reverse')`, 'secondary')]
         : c.status === 'Verified' ? [btn('Evaluate reward', `cgClaim(${i},'evaluate')`), btn('Reject claim', `cgClaim(${i},'REJECT')`, 'secondary')]
-          : /Reversed|Rejected/i.test(c.status) ? [] : [btn('Verify claim', `cgClaim(${i},'VERIFY')`), btn('Reject claim', `cgClaim(${i},'REJECT')`, 'secondary')])))).join('') : empty('No claims for this filter.'));
+          : /Reversed|Rejected/i.test(c.status) ? [] : [btn('Verify claim', `cgClaim(${i},'VERIFY')`), btn('Reject claim', `cgClaim(${i},'REJECT')`, 'secondary')]))));
+    })() : empty('No claims for this filter.'));
 });
+window.cgPick = i => { ui.pick = i; render(false); };
 window.cgClaim = (i, what) => {
   const c = claims[i]; if (!c) return;
   const reason = val('claimReason_' + i);
@@ -1239,15 +1258,15 @@ let differences = [];
 views.O36 = () => withData(heading('Referral reconciliation', 'Read only'), [['getReferralReconciliation', {}]], r => {
   differences = r.differences || [];
   const t = r.totals || {};
-  return grid(...Object.keys(t).map(k => stat(k, t[k])), stat('Differences', differences.length)) +
-    (differences.length ? list(...differences.map((d, i) => row('alert', `${d.referralId} · ${d.code}`, d.detail, `cgDiff(${i})`))) : empty('No differences reported by the server.'));
+  return grid(...Object.keys(t).map(k => stat(words(k), t[k])), stat('Differences', differences.length)) +
+    (differences.length ? list(...differences.map((d, i) => row('alert', `${d.referralId} · ${words(d.code)}`, d.detail, `cgDiff(${i})`))) : empty('No differences reported by the server.'));
 });
 window.cgDiff = i => { ui.claim = differences[i].referralId; openPage('O34'); };
 
 /* ============ Academic operations ============ */
 views.O15 = () => withData(heading('Academic operations', 'Long-term setup lives here'), [['getWeeklyTimetable', {}]], tt =>
-  list(row('calendar', 'Calendar and batch schedules', `${(tt.timetable || []).length} timetable slots`, "openPage('O16')"), row('book', 'Curriculum review', '797 canonical IDs · migration gated', "openPage('O17')"),
-    row('file', 'Resource catalogue', 'Draft and publish', "openPage('O18')"), row('check', 'Classplus tasks', 'Manual confirmation', "openPage('O19')")));
+  cols(list(row('calendar', 'Calendar and batch schedules', `${(tt.timetable || []).length} timetable slots`, "openPage('O16')"), row('book', 'Curriculum review', '797 canonical IDs · migration gated', "openPage('O17')"),
+    row('file', 'Resource catalogue', 'Draft and publish', "openPage('O18')")), list(row('check', 'Classplus tasks', 'Manual confirmation', "openPage('O19')"))));
 views.O16 = () => withData(heading('Calendar and schedule', 'Batch-scoped proposals. The original schedule is kept.'), [['getWeeklyTimetable', {}], versions('academic.batches'), REQUESTS('CLASS_CHANGE')], (tt, v, reqs) => {
   openRequests = [];
   const batches = parsed(approved(v)) || [], moved = ['Postponed', 'Replacement'].includes(q('calType'));
@@ -1313,12 +1332,12 @@ views.O38 = () => {
   const common = typeof COMMON_CONTENT !== 'undefined' ? COMMON_CONTENT : {}, scope = typeof COMMON_SCOPE !== 'undefined' ? COMMON_SCOPE : {};
   return heading('Proposed topic hierarchy', `${all.length} canonical records · review data, not applied`) +
     notice('Owner-confirmed common teaching syllabus: CBSE + BSEB. Existing Board identity remains separate. No syllabus migration; content accuracy and linked resource readiness remain subject to approval.') +
-    pick('acTrack', 'Track', tracks, tracks[0] || '', "delete draft.acChapter;draft.acPage=0;render(false)") + pick('acChapter', 'Chapter', ['All', ...chapters], 'All', "draft.acPage=0;render(false)") +
-    input('acSearch', 'Search') + actions(btn('Search records', 'cgAcSearch()', 'secondary'), goBtn('Reference readiness', 'O40')) + note(`${hits.length} matching records · page ${page + 1}`) +
+    cols(card(pick('acTrack', 'Track', tracks, tracks[0] || '', "delete draft.acChapter;draft.acPage=0;render(false)") + pick('acChapter', 'Chapter', ['All', ...chapters], 'All', "draft.acPage=0;render(false)") +
+    input('acSearch', 'Search') + actions(btn('Search records', 'cgAcSearch()', 'secondary'), goBtn('Reference readiness', 'O40')) + note(`${hits.length} matching records · page ${page + 1}`)),
     hits.slice(page * 12, page * 12 + 12).map(r => card(`<h3>${esc(r.topic)}</h3>` + kv('Canonical ID', r.id) + kv('Group', r.group || '—') + kv('Teaching boards', 'CBSE · BSEB') + kv('Scope review', scope[r.id] || r.finding || '—') +
-      kv('Existing delivery', r.delivery || '—') + kv('Status', 'Unapproved proposal') +
+      kv('Existing delivery', inWords(r.delivery) || '—') + kv('Status', 'Unapproved proposal') +
       (common[r.id] ? `<details><summary>Review source and proposed correction</summary><p class="sub">${esc(common[r.id][0])}</p><p>${esc(common[r.id][1])}</p><p class="tiny">${esc(common[r.id][2])}</p></details>` : ''))).join('') +
-    actions(page > 0 ? btn('Previous page', `draft.acPage=${page - 1};render(false)`, 'secondary') : '', (page + 1) * 12 < hits.length ? btn('Next page', `draft.acPage=${page + 1};render(false)`, 'secondary') : '', goBtn('Back to curriculum review', 'O17'));
+    actions(page > 0 ? btn('Previous page', `draft.acPage=${page - 1};render(false)`, 'secondary') : '', (page + 1) * 12 < hits.length ? btn('Next page', `draft.acPage=${page + 1};render(false)`, 'secondary') : '', goBtn('Back to curriculum review', 'O17')));
 };
 window.cgAcSearch = () => { draft.acSearch = val('acSearch'); draft.acPage = 0; render(false); };
 
@@ -1358,7 +1377,7 @@ views.O21 = () => withData(heading('Issue and request review', 'Decisions never 
       actions(btn('Mark in progress', "cgIssueSave('IN_PROGRESS')", 'secondary'), btn('Resolve issue', "cgIssueSave('RESOLVED')"))) + actions(btn('Choose another issue', "cgClear('issue')", 'secondary')))
     : sec('Choose an issue') + rows(ui.issues, (i, n) => row('alert', `${i.category} · ${i.rollNo}`, `${i.status} · ${i.description}`, `cgIssue(${n})`))) +
     sec('Requests waiting for review') + (queue.length ? queue.map((r, i) => card(kv([plain(r.type), r.rollNo].filter(Boolean).join(' · '), r.id) + `<p class="sub">${esc([r.from && 'From ' + niceDate(r.from), r.to && 'To ' + niceDate(r.to), r.reason].filter(Boolean).join(' · '))}</p>` +
-      table(['Detail', 'Value'], Object.entries(r.details || {}).map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : v])) + input('decisionNote_' + i, 'Decision note') +
+      table(['Detail', 'Value'], Object.entries(r.details || {}).map(([k, v]) => [words(k), typeof v === 'object' ? JSON.stringify(v) : v])) + input('decisionNote_' + i, 'Decision note') +
       actions(btn('Approve request', `cgDecide(${i},'Approved')`), btn('Reject request', `cgDecide(${i},'Rejected')`, 'secondary')))).join('') : empty('No pending requests.')) +
     note('Approval records the decision only. Money, marks, attendance and timetable changes need their own authorized action.');
 });
@@ -1394,11 +1413,11 @@ views.O23 = () => withData(heading('System settings', 'Owner and admin only'), [
   sec('Application settings') + table(['Key', 'Value'], Object.entries(c.config || {}).map(([k, v]) => [k, /token|secret|key|password/i.test(k) ? 'Hidden' : v])));
 
 views.O24 = () => withData(heading('Versioned policies', 'Effective date and reason are required. Old versions never change.'), [['getConfigStatus', {}], ['getConfigConflicts', {}]], (s, conflicts) =>
-  ((conflicts.items || []).length ? notice(`${conflicts.items.length} legacy fee value(s) compared with current settings`) +
+  cols(((conflicts.items || []).length ? notice(`${conflicts.items.length} legacy fee value(s) compared with current settings`) +
     table(['Setting', 'Default', 'In sheet', 'Managed in', 'State', 'Owner check'], conflicts.items.map(x => [plain(x.legacyKey), x.codeDefault, x.sheetValue === null || x.sheetValue === undefined ? 'Not set' : x.sheetValue,
       x.chosenWriter === 'NONE' ? 'Not managed' : x.chosenWriter, plain(x.versionedState), x.ownerConfirmationRequired ? 'Needed' : 'No'])) : note('No conflicts reported for ' + s.onDate + '.')) +
-  (s.domains || []).map(d => sec(`${d.id} · ${d.writer}`) + table(['Setting', 'State', 'Version', 'Effective'], (d.keys || []).map(k => [k.key, k.state, k.versionId, k.effectiveFrom]))).join('') +
-  actions(goBtn('Edit settings', 'O37', 'primary'), goBtn('Fee policy drafts', 'O35')) + notice('Financial and AI activation stay gated. A configuration version cannot turn them on.'));
+  actions(goBtn('Edit settings', 'O37', 'primary'), goBtn('Fee policy drafts', 'O35')) + notice('Financial and AI activation stay gated. A configuration version cannot turn them on.'),
+  (s.domains || []).map(d => sec(`${d.id} · ${d.writer}`) + table(['Setting', 'State', 'Version', 'Effective'], (d.keys || []).map(k => [k.key, k.state, k.versionId, k.effectiveFrom]))).join('')));
 
 /* field kinds: t text, n number, nn nullable number, b yes/no, l list */
 const SCHEMA = {
@@ -1426,7 +1445,7 @@ function show(kind, v) {
   return str(v);
 }
 function fieldFor(id, name, kind, v) {
-  const label = name + (HINT[kind] || '');
+  const label = words(name) + (HINT[kind] || '');
   return kind === 'b' ? pick(id, label, [['false', 'No'], ['true', 'Yes']], v === true ? 'true' : 'false') : input(id, label, 'text', '', show(kind, v));
 }
 function readField(id, name, kind) {
@@ -1434,10 +1453,10 @@ function readField(id, name, kind) {
   if (kind === 'b') return v === 'true';
   if (kind === 'l') return lines(v);
   if (kind === 'nn' && v === '') return null;
-  if (kind === 'n' || kind === 'nn') { if (v === '' || isNaN(Number(v))) throw new Error(name + ' must be a number.'); return Number(v); }
+  if (kind === 'n' || kind === 'nn') { if (v === '' || isNaN(Number(v))) throw new Error(words(name) + ' must be a number.'); return Number(v); }
   if (kind === 'parts' || kind === 'bands') return lines(v).map(part => {
     const [a, b] = part.split(':').map(x => x.trim());
-    if (!a || b === undefined || isNaN(Number(b))) throw new Error(name + ' needs entries like 0:5000.');
+    if (!a || b === undefined || isNaN(Number(b))) throw new Error(words(name) + ' needs entries like 0:5000.');
     return kind === 'parts' ? { dueOffsetDays: Number(a), shareBp: Number(b) } : { band: a, percent: Number(b) };
   });
   return v;
@@ -1486,11 +1505,11 @@ function configScreen(title, sub, keys, first) {
     [versions(key)], v => {
       const current = approved(v);
       drafts = (v.versions || []).filter(x => x.status === 'DRAFT');
-      return note(current ? `Editing from approved version ${current.versionNo}, effective ${current.effectiveFrom}. The whole snapshot is saved.` : 'No approved version yet. Not configured.') +
+      return cols(note(current ? `Editing from approved version ${current.versionNo}, effective ${current.effectiveFrom}. The whole snapshot is saved.` : 'No approved version yet. Not configured.') +
         (current && parsed(current) === null ? notice('The approved value could not be read. Do not save over it before checking.') : '') +
-        form(editor(key, parsed(current)) + input('cfEffective', 'Effective date', 'date') + input('cfChangeReason', 'Change reason') + actions(btn('Review setting', 'cgSaveSetting()'))) +
-        sec('Version history') + table(['Version', 'Status', 'Effective', 'Reason', 'Value'], (v.versions || []).map(x => [x.versionNo, x.status, x.effectiveFrom, x.reason, x.valueJson])) +
-        actions(...drafts.map((d, i) => btn(`Approve version ${d.versionNo}`, `cgApprove(${i})`, 'secondary'))) + note('Live writer: CONFIG_VERSIONS.');
+        form(editor(key, parsed(current)) + input('cfEffective', 'Effective date', 'date') + input('cfChangeReason', 'Change reason') + actions(btn('Review setting', 'cgSaveSetting()'))),
+        sec('Version history') + table(['Version', 'Status', 'Effective', 'Reason', 'Value'], (v.versions || []).map(x => [x.versionNo, x.status, x.effectiveFrom, x.reason, readable(x.valueJson)])) +
+        actions(...drafts.map((d, i) => btn(`Approve version ${d.versionNo}`, `cgApprove(${i})`, 'secondary'))) + note('Every change is kept in the version history.'));
     });
 }
 window.cgSaveSetting = () => {
@@ -1508,9 +1527,9 @@ views.O39 = () => withData(heading('New batch proposal', 'Appends one batch to t
   const current = approved(v), items = parsed(current) || [];
   return (current ? note(`Approved version ${current.versionNo} has ${items.length} batch(es).`) : note('No approved batch list yet.')) +
     ((v.versions || []).some(x => x.status === 'DRAFT') ? notice('An unapproved batch draft already exists. Check it in settings before adding another.') : '') +
-    form(input('nbId', 'Batch ID') + input('nbSession', 'Session') + text('nbClasses', 'Classes (one per line)') + text('nbBoards', 'Boards (one per line)') + text('nbCourses', 'Courses (one per line)') +
+    cols(form(input('nbId', 'Batch ID') + input('nbSession', 'Session') + text('nbClasses', 'Classes (one per line)') + text('nbBoards', 'Boards (one per line)') + text('nbCourses', 'Courses (one per line)') +
       input('nbCapacity', 'Capacity (blank = not configured)', 'number', 'min="1"') + pick('nbActive', 'State', [['false', 'Inactive'], ['true', 'Active']]) + input('nbDate', 'Effective date', 'date') + input('nbReason', 'Reason') +
-      actions(btn('Review new batch', 'cgBatch()'))) + table(['Batch', 'Session', 'Classes', 'Boards', 'Capacity', 'Active'], items.map(b => [b.id, b.session, (b.classes || []).join(', '), (b.boards || []).join(', '), b.capacity === null ? '—' : b.capacity, b.active ? 'Yes' : 'No']));
+      actions(btn('Review new batch', 'cgBatch()'))), table(['Batch', 'Session', 'Classes', 'Boards', 'Capacity', 'Active'], items.map(b => [b.id, b.session, (b.classes || []).join(', '), (b.boards || []).join(', '), b.capacity === null ? '—' : b.capacity, b.active ? 'Yes' : 'No'])));
 });
 window.cgBatch = () => {
   const e = CG.load('getConfigVersions', { key: 'academic.batches' }); if (!e.value) return;
@@ -1528,11 +1547,11 @@ views.O25 = () => withData(heading('Message templates', 'Drafts are versioned. N
   templates = t.templates || []; placeholders = t.placeholders || [];
   const waiting = templates.map((x, i) => [x, i]).filter(([x]) => x.status === 'DRAFT');
   return pick('tplFrom', 'Start from an existing version', [['', 'Blank draft'], ...templates.map((x, i) => [String(i), `${x.templateKey} · ${x.language} · v${x.version} · ${x.status}`])], '', 'cgLoadTemplate(this.value)') +
-    form(input('tplKeyEdit', 'Template key (CAPITALS_AND_UNDERSCORES)') + input('tplLanguageEdit', 'Language') + input('tplStage', 'Stage') + text('tplBody', 'Message text') + note('Allowed placeholders: ' + placeholders.map(p => '{' + p + '}').join(' ')) +
-      input('tplReason', 'Reason for this version') + actions(btn('Save new draft', 'cgSaveTemplate()'))) +
+    cols(form(input('tplKeyEdit', 'Template key (CAPITALS_AND_UNDERSCORES)') + input('tplLanguageEdit', 'Language') + input('tplStage', 'Stage') + text('tplBody', 'Message text') + note('Allowed placeholders: ' + placeholders.map(p => '{' + p + '}').join(' ')) +
+      input('tplReason', 'Reason for this version') + actions(btn('Save new draft', 'cgSaveTemplate()'))),
     sec('Drafts waiting for activation') + (waiting.length ? waiting.map(([x, i]) => card(kv(`${x.templateKey} · ${x.language}`, 'v' + x.version) + `<p class="sub">${esc(x.body)}</p>` + actions(btn('Activate version', `cgActivate(${i})`, 'secondary')))).join('') : empty('No drafts.')) +
     sec('Version history') + table(['Template', 'Language', 'Version', 'Status', 'Reason'], templates.map(x => [x.templateKey, x.language, x.version, x.status, x.reason])) +
-    actions(btn('Seed standard drafts', 'cgSeed()', 'secondary'));
+    actions(btn('Seed standard drafts', 'cgSeed()', 'secondary')));
 });
 window.cgLoadTemplate = i => { const x = templates[Number(i)]; draft = x && i !== '' ? { tplFrom: i, tplKeyEdit: x.templateKey, tplLanguageEdit: x.language, tplStage: x.stage || '', tplBody: x.body || '' } : {}; render(false); };
 window.cgSaveTemplate = () => {
@@ -1558,7 +1577,7 @@ views.O26 = () => withData(heading('Roles and feature gates', 'The server enforc
 views.O27 = () => withData(heading('Monitoring and audit', 'Live server health and audit log'), [['getSystemHealth', {}], ['getAuditLog', { limit: 50 }]], (h, a) => {
   const logs = a.logs || [], cols = logs.length ? Object.keys(logs[0]).slice(0, 5) : [];
   return card(kv('Environment', h.environment || '—') + kv('Checked', h.timestamp || '—') + Object.entries(h.bindings || {}).map(([k, v]) => kv(plain(k), (v && typeof v === 'object' ? v.ok : v) === true ? 'Connected' : 'Not connected')).join('')) +
-    actions(btn('Check again', 'cgRefresh()', 'secondary')) + sec('Recent audit entries') + table(cols, logs.map(x => cols.map(c => typeof x[c] === 'object' ? JSON.stringify(x[c]) : x[c])));
+    actions(btn('Check again', 'cgRefresh()', 'secondary')) + sec('Recent audit entries') + table(cols, logs.map(x => cols.map(c => typeof x[c] === 'object' ? JSON.stringify(x[c]) : inWords(x[c]))));
 });
 
 views.O28 = () => heading('Backup and restore', 'Creating a copy is allowed. Restore is disabled.') +
@@ -1620,11 +1639,11 @@ views.O42 = () => withData(heading('Financial reconciliation and disputes', 'Whi
   const open = reconCases.filter(c => str(c.Status) === 'OPEN');
   return card(kv('Open cases', open.length) + kv('Resolved cases', reconCases.length - open.length)) +
     sec('Cases') + table(['Case', 'Roll', 'Legacy roll', 'Issue', 'Amount', 'Status', 'Evidence'], reconCases.map(c =>
-      [c.Case_ID, c.Roll_No, c.Legacy_Roll || '—', c.Issue, money(Number(c.Amount_Paise) / 100), c.Status, c.Evidence_Type ? `${c.Evidence_Type} · ${c.Evidence_Ref}` : '—'])) +
+      [c.Case_ID, c.Roll_No, c.Legacy_Roll || '—', c.Issue, money(Number(c.Amount_Paise) / 100), c.Status, c.Evidence_Type ? `${words(c.Evidence_Type)} · ${c.Evidence_Ref}` : '—'])) +
     sec('Open a case') + form(input('rcRoll', 'Roll number') + input('rcLegacy', 'Legacy roll (if different)') + input('rcLedger', 'Ledger reference') + input('rcSchedule', 'Fee schedule reference') +
       text('rcIssue', 'What disagrees') + input('rcAmount', 'Disputed amount (₹)', 'text', 'inputmode="decimal"') + input('rcMap', 'Mapping version (if a legacy roll is used)') + actions(btn('Open case', 'cgOpenCase()'))) +
     sec('Resolve a case') + (open.length ? form(choose('rsCase', 'Open case', open.map(c => [c.Case_ID, `${c.Case_ID} · ${c.Roll_No}`])) +
-      choose('rsType', 'Evidence type', (o.evidenceTypes || []).map(t => [t, t])) + input('rsRef', 'Evidence reference (receipt, UPI or bank reference)') + text('rsResolution', 'Resolution') +
+      choose('rsType', 'Evidence type', (o.evidenceTypes || []).map(t => [t, words(t)])) + input('rsRef', 'Evidence reference (receipt, UPI or bank reference)') + text('rsResolution', 'Resolution') +
       actions(btn('Resolve with evidence', 'cgResolveCase()'))) : empty('No open cases.')) +
     note('Resolving needs a real evidence reference. No ledger entry or adjustment is posted from this screen.');
 });
@@ -1645,13 +1664,13 @@ let dryPlan = null;
 views.O43 = () => withData(heading('Privacy requests and retention', 'Student data rights, legal holds and a retention dry run'), [['listDataRequests', {}], OVERVIEW], (d, o) => {
   const reqs = d.requests || [], open = reqs.filter(r => str(r.Status) === 'OPEN'), pol = o.retention && o.retention.value;
   return card(kv('Open requests', open.length) + kv('Approved notice', o.notice ? `${o.notice.value.version}${o.notice.value.legalVerified ? '' : ' · legal check pending'}` : 'None approved') + kv('Retention enforcement', o.retentionEnforcementOn ? 'On' : 'Off')) +
-    sec('Data requests') + table(['Request', 'Roll', 'Type', 'Details', 'Status', 'Opened', 'Resolution'], reqs.map(r => [r.Request_ID, r.Roll_No, r.Type, r.Details || '—', r.Status, str(r.Opened_At).slice(0, 16), r.Resolution || '—'])) +
-    (open.length ? form(choose('drReq', 'Open request', open.map(r => [r.Request_ID, `${r.Request_ID} · ${r.Type} · ${r.Roll_No}`])) + pick('drStatus', 'Outcome', [['COMPLETED', 'Completed'], ['REJECTED', 'Rejected']]) +
+    sec('Data requests') + table(['Request', 'Roll', 'Type', 'Details', 'Status', 'Opened', 'Resolution'], reqs.map(r => [r.Request_ID, r.Roll_No, words(r.Type), r.Details || '—', r.Status, str(r.Opened_At).slice(0, 16), r.Resolution || '—'])) +
+    (open.length ? form(choose('drReq', 'Open request', open.map(r => [r.Request_ID, `${r.Request_ID} · ${words(r.Type)} · ${r.Roll_No}`])) + pick('drStatus', 'Outcome', [['COMPLETED', 'Completed'], ['REJECTED', 'Rejected']]) +
       text('drResolution', 'What was done (shown in the record)') + actions(btn('Close request', 'cgCloseRequest()'))) : '') +
     sec('Legal holds') + table(['Hold', 'Scope', 'Target', 'Reason', 'Placed'], (o.holds || []).filter(h => !str(h.Released_At)).map(h => [h.Hold_ID, h.Scope, h.Target, h.Reason, str(h.Placed_At).slice(0, 16)])) +
     form(pick('lhScope', 'Scope', [['ROLL', 'Whole student'], ['RECORD', 'One record']]) + input('lhTarget', 'Roll number or record ID') + text('lhReason', 'Reason') + actions(btn('Place legal hold', 'cgHold()', 'secondary'))) +
-    sec('Retention policy') + (pol ? table(['Category', 'Days'], Object.entries(pol)) : notice('No retention policy is approved. The dry run refuses until one is approved in versioned policies.')) +
-    form(choose('rtCat', 'Category', (o.retentionCategories || []).map(c => [c, c])) + input('rtId', 'Record ID') + input('rtRoll', 'Roll number') + input('rtAnchor', 'Anchor date', 'date') +
+    sec('Retention policy') + (pol ? table(['Category', 'Days'], Object.entries(pol).map(([k, v]) => [words(k), v])) : notice('No retention policy is approved. The dry run refuses until one is approved in versioned policies.')) +
+    form(choose('rtCat', 'Category', (o.retentionCategories || []).map(c => [c, words(c)])) + input('rtId', 'Record ID') + input('rtRoll', 'Roll number') + input('rtAnchor', 'Anchor date', 'date') +
       actions(btn('Run dry run', 'cgDryRun()', 'secondary'), gated('Delete eligible records (disabled)'))) +
     (dryPlan ? card(kv('Checked on', dryPlan.onDate) + kv('Eligible', dryPlan.plan.eligible.map(x => `${x.id} (due ${x.dueOn})`).join(', ') || 'None') + kv('Held', dryPlan.plan.held.map(x => `${x.id} · ${x.holdId}`).join(', ') || 'None') + kv('Keep', dryPlan.plan.keep.join(', ') || 'None') + kv('Statutory', dryPlan.plan.statutory.join(', ') || 'None')) : '') +
     note('Destructive retention is disabled pending compliance acceptance. The dry run lists what the policy would remove and deletes nothing.');
@@ -1812,22 +1831,22 @@ views.O11 = () => withData(heading('Finance', 'Server ledger totals'), [['getFee
   const t = all.totals || {}, f = d.flags || {};
   const chosen = ui.feeRoll ? withData(sec('Selected · ' + ui.feeRoll), [statement(ui.feeRoll), ['getStudentFeeLedger', { rollNo: ui.feeRoll }]], (s, led) =>
     chainNote(s.ledgerChain) + heldNote(s) + grid(stat('Billed', s.billing.known ? money(s.billing.billedINR) : 'Unknown', s.billing.source), stat('Settled', money(s.settledINR)), stat('Outstanding', money(s.outstandingINR)), stat('Advance', money(s.advanceINR))) +
-    table(['Date', 'Type', 'Amount'], (led.ledger || []).map(e => [dayIST(e.Date || e.Timestamp), e.Integrity ? `${e.Type} · ${e.Integrity}` : e.Type, money(e.Amount_Rs)]))) : '';
+    table(['Date', 'Type', 'Amount'], (led.ledger || []).map(e => [dayIST(e.Date || e.Timestamp), e.Integrity ? `${words(e.Type)} · ${words(e.Integrity)}` : words(e.Type), money(e.Amount_Rs)]))) : '';
   return chainNote(all.ledgerChain || d.ledgerChain) + heldNote(all) +
     grid(stat('Billed', money(t.billedINR), t.billingUnknown ? `${t.billingUnknown} without known billing` : ''), stat('Settled', money(t.settledINR)), stat('Outstanding', money(t.outstandingINR))) +
     card(`<p class="sub">Owner switches</p>` + [flagPill('Record payment', f.opsRecording), flagPill('Reversal', f.reversal), flagPill('Refund', f.refund), flagPill('Telegram receipt', f.receiptTelegram)].join(' ') +
-      kv('Duplicate cash rule', f.cashDuplicatePolicy || 'CONFIRM') + kv('Not approved (refused by the server)', (d.unapprovedTypes || []).join(', '))) +
+      kv('Duplicate cash rule', f.cashDuplicatePolicy || 'CONFIRM') + kv('Not approved (refused by the server)', (d.unapprovedTypes || []).map(words).join(', '))) +
     ((d.syncQueue || []).length || (d.discrepancies || []).length || (d.duplicateReferences || []).length
       ? notice(`${(d.syncQueue || []).length} pending sheet updates · ${(d.discrepancies || []).length} mismatches · ${(d.duplicateReferences || []).length} duplicate references. Open recovery.`) : note('No pending sheet updates, mismatches or duplicate references.')) +
-    chosen + list(row('wallet', 'Record fee payment', f.opsRecording ? 'Ledger entry with receipt' : 'Off (owner switch)', "openPage('O47')"),
+    chosen + cols(sec('Ledger and receipts') + list(row('wallet', 'Record fee payment', f.opsRecording ? 'Ledger entry with receipt' : 'Off (owner switch)', "openPage('O47')"),
       row('file', 'Fee receipt', 'Preview, print, resend', "openPage('O48')"),
       row('file', 'Receipts and allocations', 'Read only', "openPage('O12')"),
-      row('calendar', 'Fee collection report', 'By day and mode', "openPage('O49')"),
+      row('calendar', 'Fee collection report', 'By day and mode', "openPage('O49')")), sec('Corrections and exceptions') + list(
       row('settings', 'Fee recovery and discrepancies', 'Retry pending updates', "openPage('O50')"),
       row('wallet', 'Reverse or refund a receipt', f.reversal || f.refund ? 'Linked entry' : 'Off (owner switch)', "openPage('O51')"),
       row('wallet', 'Financial correction', 'Review proposal', "openPage('O13')"),
       row('wallet', 'Payment allocation review', 'No posting', "openPage('O31')"),
-      row('settings', 'Fee policy drafts', 'Versioned, not activated', "openPage('O35')")) +
+      row('settings', 'Fee policy drafts', 'Versioned, not activated', "openPage('O35')"))) +
     sec('Students') + feeList(all);
 });
 
