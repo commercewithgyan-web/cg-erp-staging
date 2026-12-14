@@ -761,7 +761,7 @@ views.T06 = () => inClass(heading('Class notes', sess.cls ? label() : ''),
     ui.published = cat.plannerResources || [];
     return card(input('noteTitle', 'Topic taught') + input('noteUrl', 'Google Drive or Docs link', 'url')) +
       actions(btn('Save class notes', 'cgNotes()')) +
-      note('Saving stores the link. It does not move the file or change who can open it; set sharing in Drive.') +
+      note('Saving stores the link. Students open the file inside the app, so keep it private in Drive.') +
       sec('Add a study resource') +
       card(input('resTitle', 'Resource topic') + pick('resType', 'Type', ['PDF', 'Notes', 'Video', 'Practice']) + input('resUrl', 'https link', 'url')) +
       actions(btn('Save as draft', 'cgDraftResource()', 'secondary')) +

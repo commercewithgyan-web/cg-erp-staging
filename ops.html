@@ -1053,7 +1053,8 @@ window.cgQuote = () => {
 window.cgAdmit = () => {
   const a = admOf(), lead = ui.lead;
   if (!a.quote || !a.batch || !a.name) return refuse('Complete the identity, batch and quote steps.');
-  const paid = val('paidAmount') === '' ? 0 : rupees('paidAmount');
+  if (val('paidAmount') === '') return refuse('Enter the amount received. Enter 0 if nothing was received.');
+  const paid = rupees('paidAmount');
   if (isNaN(paid)) return refuse('Enter the amount as rupees.');
   if (paid > 0 && !(need([['payMode', 'Payment mode']]) && (val('payConfirmed') === 'yes' || refuse('Confirm that the payment was received.')))) return;
   if (paid > 0 && val('payMode') !== 'CASH' && !need([['payUtr', 'Payment reference']])) return;

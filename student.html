@@ -497,7 +497,7 @@ const protoPages = Object.assign({}, pages);
 
 /* Reads that write nothing. getDailyQuestion is not here: it issues questions to the student. */
 const SAFE_READS = ['getStudentMiniAppBootstrap', 'getNotices', 'getStudentFeeLedger', 'getStudentRecoveryStatus', 'getMyFeeStatement',
-  'getReferralStatus', 'getResourceCatalogue', 'getMissedClasses', 'getSyllabusTree', 'getCapabilities', 'getMyAttendance', 'getMyAssessments',
+  'getReferralStatus', 'getResourceCatalogue', 'getClassNoteFile', 'getMissedClasses', 'getSyllabusTree', 'getCapabilities', 'getMyAttendance', 'getMyAssessments',
   'getMyAttempts', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getProgress', 'getHomeDashboard', 'getMyDoubts', 'getMyPrivacy', 'getNotebook'];
 
 /* Network, timeouts, resend rules and typed, display-safe errors live in net.js (shared). */
@@ -614,10 +614,32 @@ function branch(depth, kind, key, next, icon) {
 }
 
 const catalogue = r => [
-  ...(r.classNotes || []).map(n => ({ head: n.Subject, sub: [String(n.Date || '').slice(0, 10), n.Topic], kind: 'Class notes', url: n.Class_Notes_URL })),
+  ...(r.classNotes || []).map(n => ({ head: n.Subject, sub: [String(n.Date || '').slice(0, 10), n.Topic], kind: 'Class notes', url: n.Class_Notes_URL, ref: n.Note_Ref })),
   ...(r.plannerResources || []).map(p => ({ head: p.topic, sub: [p.subject, p.resourceType], kind: p.resourceType, url: p.url }))
 ];
 const RESOURCES = ['resources', 'getResourceCatalogue'];
+
+/* Class notes have no address (owner decision 14 Dec 2026): the server hands over the file, which is
+ * held in memory for this visit only. */
+const files = new Map(); // note reference -> {busy} | {error} | {name, type, url}
+const fileUrl = (base64, type) => URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], { type }));
+window.cgOpenNote = async () => {
+  const r = (cache.get('resources') || {}).value, x = r && /^\d+$/.test(arg) && catalogue(r)[Number(arg)];
+  if (!x || !x.ref || (files.get(x.ref) || {}).busy) return;
+  files.set(x.ref, { busy: true }); render(false);
+  try {
+    const f = await call('getClassNoteFile', { noteRef: x.ref });
+    files.set(x.ref, { name: f.name, type: f.mimeType, url: fileUrl(f.base64, f.mimeType) });
+  } catch (e) { files.set(x.ref, { error: CGNet.asError(e).message }); }
+  render(false);
+};
+const noteView = x => {
+  const f = files.get(x.ref) || {};
+  if (f.busy) return '<p class="sub">Opening the file…</p>';
+  if (f.url) return (/^image\//.test(f.type) ? `<img src="${f.url}" alt="${esc(x.head)}" style="max-width:100%">` : '') +
+    `<p><a class="link" href="${f.url}" download="${esc(f.name)}" target="_blank" rel="noopener">Save ${esc(f.name)}</a></p>`;
+  return (f.error ? `<p class="note" role="alert">Not opened: ${esc(f.error)}</p>` : '') + buttons(btn('Open class note', 'cgOpenNote()'));
+};
 
 /* Daily MCQ. The questions are the server's issued set and only the server grades them. */
 const DAILY = ['daily', 'getDailyQuestion'];
@@ -990,7 +1012,7 @@ const wired = {
     const x = /^\d+$/.test(arg) && catalogue(r)[Number(arg)];
     if (!x) return missing();
     return title('RESOURCE', txt(x.head), x.sub.map(v => txt(v)).join(' · ')) +
-      card(kv('Type', txt(x.kind)) + `<p>${link(x.url, 'Open resource')}</p>`) +
+      card(kv('Type', txt(x.kind)) + (x.ref ? noteView(x) : `<p>${link(x.url, 'Open resource')}</p>`)) +
       buttons(btn('Report a problem', "openPage('newTicket')", 'secondary'));
   }),
   access: () => asStudent(title('ENTITLEMENTS', 'Your access', 'As reported by the server'), s =>
@@ -1420,7 +1442,7 @@ if (banner) banner.textContent = cfg.label || 'Staging build • not production'
 const syncTelegram = CGNet.telegram({ isRoot: () => !stack.length && page === tab, back: () => back(), retheme: () => { applyTheme(); render(false); } });
 const drawn = render;
 render = function (top) { drawn(top); syncTelegram(); };
-CGNet.lifecycle({ clear: () => { cache.clear(); quiz = null; CGNet.session.del(QUIZ_KEY); }, redraw: () => render(false) });
+CGNet.lifecycle({ clear: () => { cache.clear(); files.forEach(f => f.url && URL.revokeObjectURL(f.url)); files.clear(); quiz = null; CGNet.session.del(QUIZ_KEY); }, redraw: () => render(false) });
 go('home');
 flushAnswers();
 })();
