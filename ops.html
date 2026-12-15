@@ -438,7 +438,7 @@ function keep(record) { held = record; record ? session.set(TG_SESSION, JSON.str
 const randomKey = () => Array.from(window.crypto.getRandomValues(new Uint8Array(32)), b => (b + 256).toString(16).slice(1)).join('');
 
 /* ---- one call ---- */
-const RETRIES = 2, RETRY_MS = cfg.retryMs || 1500;
+const RETRIES = 2, TIMEOUT_RETRIES = 1, RETRY_MS = cfg.retryMs || 1500;
 const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
 let onAuthFail = () => {};
 /* Apps Script answers a burst over its per-account limit with an HTML page (HTTP 200) before doPost
@@ -530,9 +530,9 @@ function trade(data) {
   return trading;
 }
 async function send(action, payload, auth, read) {
-  for (let attempt = 0; ; attempt++) {
+  for (let attempt = 0, timeouts = 0; ; attempt++) {
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : WRITE_MS);
-    let body, unusable = false, refused = false;
+    let body, unusable = false, refused = false, slow = false;
     try {
       // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
       netBusy(1);
@@ -541,13 +541,16 @@ async function send(action, payload, auth, read) {
       const text = await res.text();
       try { body = JSON.parse(text); } catch (e) { unusable = true; refused = PLATFORM_REFUSAL.test(text); throw e; }
     } catch (e) {
+      // Apps Script sometimes answers far later than usual; a read changes nothing, so ask once more.
+      slow = read && e && e.name === 'AbortError' && timeouts++ < TIMEOUT_RETRIES;
       // A platform refusal page means the script never started, so nothing was saved: a write may be resent too.
-      if (!(unusable && attempt < RETRIES && (read || refused))) {
+      if (!slow && !(unusable && attempt < RETRIES && (read || refused))) {
         if (navigator.onLine === false) throw new CGError('OFFLINE', String(e));
         if (e && e.name === 'AbortError') throw new CGError(read ? 'TIMEOUT' : 'UNCONFIRMED', action + ' timed out');
         throw new CGError(unusable ? 'BUSY' : 'OFFLINE', unusable ? 'unusable reply to ' + action : String(e));
       }
     } finally { clearTimeout(timer); netBusy(-1); }
+    if (slow) continue;
     const busy = body && body.code === 'SERVER_BUSY' && body.retryable === true;
     if (!unusable && !(busy && attempt < RETRIES)) return unwrap(body);
     await new Promise(r => setTimeout(r, RETRY_MS * (attempt + 1) * (1 + Math.random())));
