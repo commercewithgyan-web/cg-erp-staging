@@ -25,11 +25,27 @@ if(!initData) return show('Open this app from Telegram','Students and teachers o
 let v={};
 try{ const res=await timed('version.json?t='+Date.now(),{cache:'no-store'},5000); if(res.ok)v=await res.json(); }catch(e){ v={}; }
 const ver=page=>encodeURIComponent((v&&v[page])||('t'+Date.now()));
+/* With sign-in protection on, the server wants Telegram's data traded once for a session. The record
+   is the one the pages' own code reads ('cg-tg-session'), so the next page carries on with it. */
+const TG_SESSION='cg-tg-session',launch=(/(?:^|&)hash=([0-9a-fA-F]+)/.exec(initData)||[])[1]||'';
+let kept=null; try{ const k=JSON.parse(window.sessionStorage.getItem(TG_SESSION)||'null'); if(k&&k.launch===launch)kept=k; }catch(e){}
+const keep=k=>{ try{ window.sessionStorage.setItem(TG_SESSION,JSON.stringify(k)) }catch(e){} };
+const randomKey=()=>Array.from(window.crypto.getRandomValues(new Uint8Array(32)),b=>(b+256).toString(16).slice(1)).join('');
+async function ask(action,payload,auth){
+  const res=await timed(URL_,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,payload,initData:auth})},15000);
+  const text=await res.text(); try{return JSON.parse(text)}catch(e){throw {busy:true}}
+}
 let r;
 try{
-  const res=await timed(URL_,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'verifyAuth',payload:{},initData})},15000);
-  const text=await res.text(); try{r=JSON.parse(text)}catch(e){return show('The server is busy','Many people are using the app right now. Please try again shortly.',{retry:true,ref:ref()})}
+  const auth=(kept&&kept.token)||initData;
+  r=await ask('verifyAuth',{},auth);
+  if(auth===initData&&/SESSION_EXCHANGE_REQUIRED/.test(String(r&&r.error||''))){
+    const key=(kept&&kept.key)||randomKey(); keep({launch,key});
+    const traded=await ask('telegramSession',{clientKey:key},initData), token=traded&&traded.data&&traded.data.token;
+    if(token){ keep({launch,key,token}); r=await ask('verifyAuth',{},token); } else r=traded;
+  }
 }catch(e){
+  if(e&&e.busy)return show('The server is busy','Many people are using the app right now. Please try again shortly.',{retry:true,ref:ref()});
   if(navigator.onLine===false)return show('You are offline','Check your internet connection, then try again.',{retry:true});
   if(e&&e.name==='AbortError')return show('The server is taking too long','Please try again in a moment.',{retry:true,ref:ref()});
   return show('Could not reach the server','Check your connection, then try again.',{retry:true,ref:ref()});
